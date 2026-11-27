@@ -2,6 +2,10 @@
 
 以下命令区分主机和容器。配置校验已在本机完成，云端检查和实机运行尚未完成。不要把操作示例当作已经执行的结果。
 
+手动单步模式的当前入口为纯离线 `.venv/bin/python -m bright2.offline`，配置检查为 `.venv/bin/python -m bright2.check config/manual-sync.example.json`。它需要独立客户端适配层才能接入真实节点；以下原启动命令不会自动加载该功能。部署前置条件和离线测试见 [MANUAL_SYNC.md](MANUAL_SYNC.md)。
+
+实机入口已补齐：先编辑项目根目录 `config.local.json`，填写 API Key、`execute_steps` 和 `use_history`；首次或程序升级运行 `python3 tools/deploy_manual.py --install`，然后 `bash tools/run_manual_robot.sh`。之后只改配置无需重新安装，下次启动自动读取，不再交互输入密钥。只检查主机配置用 `bash tools/run_manual_robot.sh --check-config`。详见手动模式文档。
+
 ## 先确认部署
 
 在 xr 主机执行：
@@ -145,3 +149,16 @@ docker logs --tail 200 ex001_client-robot_client-1
 当前启动器提供 `--record` 和配套 `--bag-name`，原 PDF 也描述 recorder 服务手动录制。它们尚未在本项目验证，后续需要录制时先阅读 `scripts/session_recording.py` 和原文，不要把开始录制与开始推理混为同一件事。
 
 PDF 记录的宿主机包目录是 `/home/xr/bagfiles/bags_local/`，应在实际录制后核对产物。手动 recorder 的 `bag_process_mode=1` 表示本地保存，`0` 涉及上传；本项目没有要求自动上传。
+
+
+## 独立一键回零
+
+在 xr 主机执行：
+
+```bash
+bash /home/xr/workspace/BRIGHT2/tools/home_robot.sh
+```
+
+无需安装 overlay、API Key、instruction 或推理会话。脚本直接在现有 client 容器加载经过指纹校验的厂商服务辅助代码，依次 STOP → CLOSE → 关闭遥操作转发 → 空闲 → 使能硬件 → mode 11 全关节回零 → 等待 FINISH → mode 1 空闲。STOP/CLOSE 或前置操作失败即停止，不回零；回零失败/超时/中断尝试切回空闲，返回非零退出码。没有自动重试。
+
+执行前应结束现有启动器并等待其退出清理；检测到手动 gate 或仍运行的推理启动器时拒绝，避免与退出自动回零并发。脚本不重启服务，也不发送 INIT/START 或 API 推理请求。正常命令会实际驱动全关节回零；仅检查版本可用 `bash tools/home_robot.sh --dry-run`，不会创建 ROS 节点或发命令。

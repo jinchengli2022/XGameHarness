@@ -4,6 +4,8 @@
 
 Wall-X API 根据图像、机器人状态和任务指令预测动作。机器人 client 负责采集、协议转换、插值、控制和循环调度。harness 是可选的自定义中间层，用于任务拆分、观测处理、动作检查和记录；本仓库尚未实现它。
 
+BRIGHT2 现已实现可选的**客户端手动同步适配层**，不是 WebSocket 代理：`bright2/runtime.py` 在采样前等待终端，`trajectory.py` 在完整解码后截取状态锚点 + 8 帧，再复用原执行器；普通任务仍选原 client。通过 `tools/prepare_overlay.py` 生成状态机接入副本，未修改或重启现有服务。详见 [手动模式](MANUAL_SYNC.md)。
+
 ```text
 ROS 状态缓存和三路相机
   → EX001 client 构造内部观测

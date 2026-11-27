@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bright2_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+export PYTHONPATH="$bright2_root${PYTHONPATH:+:$PYTHONPATH}"
+exec python3 -m bright2.run_robot "$@"

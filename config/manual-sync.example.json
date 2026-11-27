@@ -1,0 +1,18 @@
+{
+  "control_dt": 0.005,
+  "action_horizon": 32,
+  "interpolate_multiplier": 7,
+  "async_params": {
+    "algorithm": "sync",
+    "api_schema": "public_v2",
+    "embodiment": "quanta_x1_pro/gripper-g",
+    "normalization": "provided",
+    "return_body": {"car_pose": false, "head_pose": false, "lift": false},
+    "use_history": true,
+    "bright2_manual": {
+      "enabled": true,
+      "execute_steps": 8,
+      "socket_path": "/tmp/bright2-manual/control.sock"
+    }
+  }
+}

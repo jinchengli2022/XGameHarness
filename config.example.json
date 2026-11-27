@@ -1,0 +1,12 @@
+{
+  "robot_type": "ex001",
+  "embodiment": "quanta_x1_pro/gripper-g",
+  "api_key": "",
+  "model_address": "wss://maas-api.x2robot.com/v1/vla/wallx",
+  "prediction_steps": 32,
+  "execute_steps": 8,
+  "use_history": true,
+  "home_on_stop": true,
+  "control_dt": 0.005,
+  "interpolate_multiplier": 7
+}

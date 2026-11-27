@@ -104,6 +104,8 @@ actions.right_ee.gripper       [32]
 
 同步：获得一段预测后执行，再采集新观测请求下一段。实现简单，但两段间可能等待推理。
 
+BRIGHT2 可选手动模式增加客户端门控：每轮人工确认后采样，API 仍返回完整 32 帧；在 `decode_form2` 之后截取“当前状态 + 前 8 帧”交给原执行器。它不把云端 `action_horizon` 改为 8，也不使用 RTC 的 `execute_horizon`。普通同步模式仍执行完整段。该扩展已离线验证，尚未部署到真实节点，见 [MANUAL_SYNC.md](MANUAL_SYNC.md)。
+
 RTC：执行上一段时请求下一段，并用前缀约束轨迹衔接。使用现成 client 时，设置 `infer_type=async`、`algorithm=training_time_rtc`，由 client 管理队列、时间和前缀。
 
 | 参数 | 文档推荐/公共协议默认 | 含义 |

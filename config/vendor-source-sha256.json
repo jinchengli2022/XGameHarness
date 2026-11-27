@@ -1,0 +1,16 @@
+{
+  "reviewed_image": "robot_client:ubuntu24.04-v00.13.16_bright",
+  "reviewed_date": "2026-11-27",
+  "files": {
+    "x2robot_infer/state_machine/infer_state_machine.py": "b9689100cde3f670584633e58e92085cfa45a0002202b5e9cd013d0225db3a73",
+    "x2robot_client/robot_client_base.py": "00ce14ffd66f4e76331fac03d7ffad2c008a5d7ba4a5b8474187af822c719089",
+    "x2robot_client/ex001_client.py": "88760ffa42e4ac64174c45589e3760883f4e88ce92647ea839bb201136f69932",
+    "x2robot_client/public_api_codec.py": "e87bb1aeb1452d153a2ec0abba6612ebcfafefe3d702528e6ba78a6ea7300005",
+    "x2robot_client/inference_client.py": "baf0b2045616b3cafddaa63fd02b5b6d41d250f874eb380c78fa2a3bb4fa4e10",
+    "x2robot_client/utils.py": "5fd1b2a6c0d99d5c782eef8a5a1fa2de4ef56e245604a13ac82af3509478dd20",
+    "x2robot_client/interp_multiplier.py": "346609f22bb4c2c0d41d64c6bdfdde5b345a5881d605c8f471aa4847a78c0c3c",
+    "x2robot_client/sync_cpp_dispatch_mixin.py": "0c69fb639f89344cf84e786ca21bdc6368e5b6aeb2b220dfe6f4a878141b004b",
+    "x2robot_client/gripper_command.py": "6ec7d9e0035af4f759ef64f1abc2ad8f9255349fd80949c47fb53c7f59d2d3c4",
+    "scripts/infer_session.py": "2395efbc7f013e647e3714346760119ef73cc9e9948a7f87d580d952801c25a3"
+  }
+}

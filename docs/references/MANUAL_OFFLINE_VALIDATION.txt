@@ -1,0 +1,48 @@
+BRIGHT2 manual synchronous mode — offline validation
+Date: 2026-11-27 (Asia/Shanghai)
+Target: xr-msi-ex001-450 /home/xr/workspace/BRIGHT2
+Vendor image: robot_client:ubuntu24.04-v00.13.16_bright
+Vendor fingerprints: config/vendor-source-sha256.json
+
+Scope:
+- Host project files and an isolated .venv only.
+- Read-only docker exec tar to snapshot installed source.
+- Generated inert overlay; no installation into /opt/xr/bot.
+- No real API requests/metadata, ROS services, hardware enable, motion or homing.
+- No service/container restart, no changes to compose or runtime environment.
+
+Checks:
+BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v
+  24 tests passed; 0 skipped.
+  Tests run both locally (Python 3.10) and on xr host (Python 3.12).
+
+.venv/bin/python -m bright2.check config/manual-sync.example.json
+  Manual profile valid: predict=32, execute=8, socket=/tmp/bright2-manual/control.sock
+  OFFLINE: no API calls, ROS imports, hardware enable or motion.
+
+.venv/bin/python -m bright2.offline --script config/offline-demo.txt --trace .build/offline-demo-trace.json
+  Initial blank instruction rejected; no observation or inference generated.
+  3 mock API calls, 3 mock executions, each 8 model steps + state anchor.
+  Second instruction reused; fresh observation sample_id for each request.
+  Third request carried reset_history=true after /new.
+  /quit stopped and removed local socket.
+
+Real vendor functions (AST-extracted; hardware/image I/O mocked):
+  decode_form2: public 32 frames -> internal 33 rows.
+  manual prefix -> 9 rows -> 57 interpolated control points.
+  final xyz, quaternion and gripper = prediction #8.
+  ordinary sync -> 33 rows -> 225 control points; endpoint = prediction #32.
+  history/session/reset fields preserved; manual/RTC scheduling fields not leaked to API.
+  normal lifecycle unchanged; manual exit invokes STOP then CLOSE on the same client.
+
+Failure/edge coverage:
+  disconnect before/during inference, external STOP, changed control/connection epoch,
+  first blank, repeat, new episode, duplicate token, API timeout without retry,
+  malformed/non-finite/mismatched arrays including discarded tail, gripper bounds,
+  alternate command fields, incompatible config, socket ownership and existing socket,
+  overlay patch anchors and no modification of vendor snapshot.
+
+Not established:
+  full ROS import/startup integration, actual cloud schema/history behavior,
+  real 8-step dispatch and hold/stop behavior, scene/task success.
+  The generated overlay is not active in the running robot service.
