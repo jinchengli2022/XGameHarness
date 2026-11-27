@@ -17,6 +17,18 @@ ROS 状态缓存和三路相机
   → 机器人执行
 ```
 
+## 骰盅定位与只读预览入口
+
+新增 `bright2.posebridge`（主机编排）、`posebridge_settings`（独立配置校验）、`object_pose`（纯几何）和 `object_pose_preview`（容器只读 ROS 观测/可选规划）。入口 `tools/request_object_pose.sh` 使用外部 PoseBridge 单次客户端，输出相机及双臂 neutral 位姿；目标偏移默认未配置。没有运动执行接口，不连接 Wall-X，不改现有手动同步循环。
+
+```text
+xr 主机调用 PoseBridge 客户端 → 新头部 JPEG/CameraInfo → GPU 服务 → 骰盅位姿 JSON
+                           ↓ 本次请求前开始只读监视，返回后按图像时间戳匹配反馈
+容器只读 worker → 检查状态/标定/时效 → 双臂坐标转换 → 可选单臂 IK/轨迹预览
+```
+
+复用当前 ArUco 流程的候选相机—neutral 标定、URDF 逆解和轨迹重定时；物体坐标系中的偏移定义 TCP 目标位置，工具朝向保持原位置优先策略。主机根配置的 `posebridge` 段独立于 Wall-X 参数，传入旧版手动 overlay 前会被过滤。完整限制和验证见 [PoseBridge 接入说明](POSEBRIDGE.md)。
+
 ## 源码所在位置
 
 以下目录都在 `ex001_client-robot_client-1` 容器内：

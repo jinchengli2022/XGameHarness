@@ -8,5 +8,14 @@
   "use_history": true,
   "home_on_stop": true,
   "control_dt": 0.005,
-  "interpolate_multiplier": 7
+  "interpolate_multiplier": 7,
+  "posebridge": {
+    "client_root": "/home/xr/code/PoseBridge_OneTime",
+    "server": "http://127.0.0.1:8766",
+    "timeout_s": 90,
+    "max_pose_age_s": 15,
+    "frame_id": "camera_head_front_color_optical_frame",
+    "arm": "left",
+    "target_offset_object_m": null
+  }
 }

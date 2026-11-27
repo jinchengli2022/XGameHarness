@@ -1,6 +1,165 @@
 # 当前状态与开发交接
 
-记录日期：2026-11-27，Asia/Shanghai。
+记录日期：2026-11-28，Asia/Shanghai。
+
+## 最新：2026-11-28 朝向沿起终点水平连线，夹爪保持水平
+
+- 用户明确只约束夹爪朝向沿起点到终点的水平连线，不要求移动轨迹为直线。已将默认 `--target-orientation auto` 从自由选向改为固定几何规则：每次 `g` 读取当前 state，以当前 TCP→输入目标 XYZ 的 **base_link XY 投影**确定航向，夹爪上方向保持 base_link +Z，目标 XYZ/Z 不变。Pose3R/PoseBridge 的物体旋转不参与；本次规划中目标朝向固定，不按运动途中残余位移重新转向。
+- 只读核对现有 EX001 G 夹爪 URDF：`left_gripper_connector` 无旋转，指尖沿 link6 +X，两指在 XY 平面开合；采用 link6 +X 前向、+Z 上向。目标夹爪旋转三列为 `[d, Z×d, Z]`，再乘固定 TCP 旋转偏置形成 TCP 目标；当前 TCP 偏置旋转近单位阵，但实现和测试仍处理非单位旋转。水平参考不是外部测量的桌面法线。
+- `target_orientation.horizontal_target` 分离构造理想目标；`solve` 同时约束完整位置和旋转，候选须 ≤1 mm / 0.5° 模型误差，不会为可达而换朝向。仍保留原关节 2° 余量、J5 摆幅余量、转轴倾斜及真实规划器检查。水平距离不足 1 mm（含纯竖直移动）时明确拒绝，指定朝向无合格逆解也拒绝；`keep` 仍可显式使用原保持朝向策略。预览增加航向，日志记录起点/方向向量/理想目标与实际 IK；到位相对理想水平目标按原 10 mm / 3° 检查。
+- 本地与 xr 各 **167 项测试通过，无跳过**：`BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`；xr 对应 `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v`。更新原自动朝向测试，新增四象限/目标高度不改变航向、非单位 TCP 旋转、水平距离退化/起点改变重算、真实 EX001 关节模型可达样例等覆盖。新增 `tests/fixtures/ex001_left_arm.urdf` 为只读 URDF 的六关节摘录，记录原文件 SHA256；该模型样例得到水平前向目标，位置误差约 1e-11 m、角误差约 3e-6°，不当作物理测量。diff 检查通过。
+- 真实只读命令 `bash tools/keyboard_left_arm.sh --target-left-neutral 0.307464 -0.115959 -0.092778` → **run-l6veqs**：当前 TCP→目标的水平距离约 147.494 mm、航向 −50.617°。在现有关节及余量约束下最佳候选位置误差显示 0.00 mm，但朝向误差 **1.76° > 0.5°**、J5 倾斜 4.57°，故 `status=failed`、`executed=false`，未进入完整路径规划，夹爪无需停用。这是拒绝证据，不能记为该实际目标可达或运动通过；未放宽误差或回退到旧自由朝向使其通过。
+- 已同步代码、测试、说明到 xr，旧文件备份 `.build/before-horizontal-heading/`。重新启动原键盘命令生效；仍 `g` 预览 / `y` 执行。未增加直线轨迹或全程水平约束，途中仍可按 MoveIt 路径旋转。未使能/切模式/驱动机械臂或夹爪，未调用云端 API、安装或重启服务；带盅实际姿态和运动仍未验证。
+
+## 最新：2026-11-28 绝对到点自动选择朝向
+
+- 用户要求到目标点时计算合适朝向，不再一直保持原始朝向。新增纯计算 `bright2/target_orientation.py`，键盘绝对目标默认 `--target-orientation auto`，`g` 规划后仍需 `y` 执行。目标保持左夹爪 TCP 中心、`left_neutral` 米坐标、零偏移、不自动夹取。`--target-orientation keep` 保留旧位置优先逆解及相对起始朝向最多 10° 的策略；小步平移、关节点动、PoseBridge 和独立 ArUco 入口未改。
+- 自动逆解使用活动 URDF/完整 TCP 偏置，以位置和第 5 轴接近基座竖直为目标，最多 10 个确定性初值有界求解。候选模型位置误差 ≤1 mm，轴倾斜 ≤共享摇动门限减去 3° 朝向到位容差（当前 10−3=7°）；各关节留 2° 限位余量，J5 另留本次 `--shake-amplitude-deg` 双向摆幅。合格候选中按相对当前关节变化范数选择，不约束总朝向变化为 10°，不保证全局最优。无解拒绝，无静默回退；目标路径继续通过 MoveIt 及原全曲线重定时检查。预留摆幅仅检查关节界，后续 `k` 仍需检查完整扫掠。
+- 自动目标保存并显示所选 RPY(base_link)、相对起始旋转角、目标转轴倾斜及 IK 质量。到位检查改为 10 mm / 相对**已选目标朝向** 3°，同时检查实际 FK 的 J5 倾斜 ≤共享门限，稳定 0.2 秒，超时停止不重试。keep 仍为相对起始朝向 10°；小步门限、0.02 m/s TCP / 0.10 rad/s 关节限速、120 秒最长绝对轨迹未改。
+- 同步到 xr 后真实只读命令 `bash tools/keyboard_left_arm.sh --target-left-neutral 0.307464 -0.115959 -0.092778` → **run-i29crE**，`preview_ready`、`executed=false`。当前反馈已接近零姿态；规划距离约 179.9 mm、时长 37.271 s，目标朝向相对当前改变 21.747°、RPY约 [-1.16,5.85,-20.03]°，目标 J5 倾斜 5.965°，模型位置误差约 0.0255 mm，10 个合格候选。整条轨迹右臂命令变化为 0，夹爪无需停用。该记录是实际 ROS 只读规划成功，不是实机运动/到位成功。
+- 旧夹盅姿态快照的离线复算得到约 30.4° 朝向变化、3.85° 倾斜和 0.022 mm 模型误差；与本轮新反馈不同，不混作当前结果。开发中 `run-ycExlM` 采用初版固定 5° 候选门限而拒绝；最终候选门限按共享 10° 减到位容差得 7°，摇动本身的 10° 门限未再放宽。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v` 与 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 **164 项通过，无跳过**。新增 4 项覆盖可旋转超过 10°、坐标/TCP 偏置、关节和摆幅余量、到位相对新朝向、无解及无效输入拒绝；旧 keep/交互确认/点动/夹爪/摇动回归通过。diff 检查通过。
+- 本次代码/测试/说明已同步 xr，备份 `.build/before-auto-orientation/`。无需安装或服务重启，重新启动键盘脚本生效。没有发运动或夹爪命令、没有使能/切模式/调用云端 API。朝向依据可达性和摇动轴选取，没有物体朝向/夹取面/杯柄信息，不是自动抓取姿态规划；带盅旋转、桌面/杯口接触及实机到位精度仍未验证，规划场景也未自动附加骰盅模型。
+
+## 最新：2026-11-28 单轴摇动转轴倾斜门限放宽到 10°
+
+- 用户明确要求在当前已夹住骰盅的位置直接摇，不再为 5° 姿态门限调整位置。共享 `bright2/wrist_shake.py` 新增 `WRIST_AXIS_TILT_LIMIT_DEG=10`，键盘 `p`/`k` 与 `tools/test_wrist_shake.sh` 的单 J5 入口一致。超出 10° 仍拒绝；报告记录实际倾斜和允许值，键盘 `p` 显示门限。运动幅度、频率、速度/加速度、关节/路径检查和夹爪控制未变。
+- `horizontal_geometry` 支持显式 `max_tilt_deg`，独立 J1/J5 双轴试验明确传 5°，避免此次单轴放宽隐式扩大其他实机试验范围；未改变双轴波形、28 ms 同步补偿或验收条件。
+- 使用上一轮只读复制的当前会话 `bright2-keyboard-s2Tdd5` 末次拒绝事件、活动 URDF 做离线复算：实际轴倾斜 **6.544960470273°**，在新 10° 门限下通过。该复算未调用机器人规划服务，不代表完整扫掠规划或带盅摇动通过。当前运行中的 Python 仍持有旧版代码，未修改其内存、发送信号或终止会话；需要用户先托稳骰盅后退出、重启原键盘命令，重新 `c` → `k` → `y`。退出不主动回零，但原清理流程不保证夹持力。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v` 与 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 **160 项通过，无跳过**。新增边界覆盖 6.54°/6.57°/10° 通过、10.01° 拒绝，以及显式 5° 仍拒绝；既有共享轨迹、限速、会话和双轴测试通过。diff 检查通过。
+- 已同步源码、测试和按段文档更新到 xr；原文件备份 `.build/before-wrist-tilt10/`。当前客户端仍为 `v00.13.16_bright`。本轮无使能/切模式/机械臂运动/夹爪命令、无云端 API、无安装/服务重启。10° 是用户要求的姿态容许范围，不是厂家负载保证；带盅抓稳、倾斜摆动的上下位移和桌面接触仍未验证，未实现贴桌力控。
+
+## 最新：2026-11-28 J1/J5 空手双轴摇动与同步补偿实测
+
+- 用户指定 J1 ±3°、J5 ±5° 同向同步，先空手悬空验证；首轮后确认幅度/节奏合适，要求先处理同步误差。新增独立 `bright2/two_joint_shake.py`、`tools/test_two_joint_shake.sh`、`tests/test_two_joint_shake.py` 与 `docs/TWO_JOINT_SHAKE.md`。默认左臂、1.3 Hz、3 周期、只读预览，`--execute` 实际运动；尚未接入键盘 `k`，不改其单 J5 共享实现。
+- 原同相指令 `run-14XEaG` 两轴都完成三周期，实测巡航约 1.3 Hz，但最大归一化同步误差 **0.3558 > 0.35**，因此如实记失败并确认空闲。J5 两次巡航正向过零比 J1 落后 27.55/27.81 ms，RMS 同步误差 0.1677。未放宽验收或持续失步门限。
+- 新增 `--joint1-delay-ms`（0～40 ms），当前默认 **28 ms**：延后跟随较快的 J1 指令，各轴波形/幅度/频率不变，保持同一条轨迹和 C2 起停。重构时间节点并校验连续关节位置/导数边界；补偿不再沿原 3:5 指令直线，所以重新逐段调用真实规划器检查完整补偿路径，拒绝绕路和其他关节移动。443 个时间区间内 441 条非零边通过，每区间关节运动上界 ≤0.005 rad；是离散数值检查，不保证连续时间或未建模外部物体无碰撞。
+- 本独立空手试验预算：J1/J5 速度均 1.2 rad/s，加速度分别 4.0/6.5 rad/s²，与厂家/URDF 限制取小并留 10% 余量；独立 TCP 预算 0.4 m/s 并留 10% 余量，补偿后采样峰值约 0.321 m/s。未修改厂商运动参数或其他入口默认预算。保留转轴 ≤5°、标定指纹、状态/模式新鲜度、起点、身体和其他关节保持检查及共用互斥锁。
+- 补偿只读预览 `run-VC3kLZ` 成功，`executed=false`。实机 `bash tools/test_two_joint_shake.sh --joint1-delay-ms 28 --execute` → `run-M58Gyi`，**coupled_shake_complete**：J1 −3.054°～+3.032°，J5 −5.049°～+5.071°，各三周期；实测巡航 1.3000/1.2991 Hz，两个过零时差降至 **1.85/2.37 ms**。最大同步误差 **0.1384**，RMS **0.0551**（下降约 67%）；结束偏差 −0.066°/−0.459°，其他关节最大漂移 0.002685 rad。841 条关节反馈与 845 条控制器状态已记录；控制器 feedback 过零时差约 1.87/2.50 ms，reference/output 确认命令错开约 28 ms。未把时序补偿效果推断为具体驱动故障原因。
+- 结束确认 mode 1 ready。独立只读停止复核最后一秒 251 条反馈，双臂各关节范围均 0 rad。两轮原始结果、`sync-analysis.json`、`stop-readback.json` 在本地/xr `.build/two-joint-shake/`；未经补偿首轮的停止和约 79.6 mm TCP 水平跨度分析也保留，跨度来自候选 TCP 模型而非杯口测量。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q` 与 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 各 **159 项通过，无跳过**；shell 语法和 diff 空白检查通过。覆盖连续限位、轨迹比例、双轴验收、持续失步、失败清理、精确延时/C2 起停及补偿路径绕路拒绝。最终默认 28 ms 已保存并同步 xr；实际成功运行使用的显式参数与默认相同。
+- 本轮实际运动仅为空手双轴摇动，没有夹爪指令、云端 API、安装 overlay 或服务重启。28 ms 是当前左臂姿态/1.3 Hz 的实测补偿，其他姿态/频率/负载/右臂仍待验证；尚未实现夹盅贴桌摇骰、骰子点数识别或完整任务规划。
+
+## 最新：2026-11-28 两个摇动入口共用参数与运动实现
+
+- 用户要求键盘摇动与 `bash tools/test_wrist_shake.sh --execute` 保持一致，并考虑独立脚本后续会变化。已撤销上一轮键盘专用的 0.5 Hz / 0.5 rad/s / 1.0 rad/s² 和较窄参数范围，统一到 `bright2/wrist_shake.py`。当前共享默认：左 J5 ±7°、请求 1.2 Hz、3 周期，速度/加速度预算 1.2 rad/s、6.5 rad/s²，仍与厂家/URDF 上限取小并保留 10% 余量。当前范围统一为 1～20°、0.2～1.5 Hz、2～8 周期。既有厂家限位和水平转轴门禁未放宽。
+- 新增共享 `add_motion_arguments`、`validate_settings`、`prepare_motion`，独立执行和键盘都经过同一默认参数、几何/扫掠、`build`/`wave`、重定时及 ROS 轨迹构造。`assess_motion`、`feedback_complete` 统一完成判定；`moving_joints` 报告契约供两个适配层判断非活动关节，当前仍仅 J5，未实现多关节摇动。键盘只承担已有会话/夹爪监测，不再维护独立运动预算或复制轨迹组装。
+- 键盘新增同义显式预算 `--shake-max-velocity-rad-s`、`--shake-max-acceleration-rad-s2`；其余参数使用 `--shake-*`，独立入口使用去掉该前缀的同名参数。显式覆盖只针对当前运行，不持久保存为另一入口的默认值。两 shell 注释和文档已指向共享实现：以后改默认参数/波形/完成判定改 `wrist_shake.py`，不要只在一个 shell 硬编码。启动脚本复制一次源码，更新后需要重新启动键盘会话，不热加载。未来若改变接口或动作类型，应一起维护共享规划报告和反馈契约并跑两入口回归。
+- 交互仍为 `c` → 现场确认夹稳 → `k` → `y`。运动正常完成后键盘保持当前会话和夹爪命令；独立入口仍按原流程切空闲。异常退出清理未改变。轨迹一致仅指相同状态/参数/限制下的控制指令，不证明负载下实测运动效果一致。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 **151 项通过，无跳过**。比较了键盘轨迹与独立共享生成器逐点的位置/速度/加速度/时间及限制指标；测试变更共享默认值后两 CLI 同步、调用共享规划器、显式预算传递、厂家低限，以及既有闭合/取消/正常保留会话/中断路径。shell 语法与 diff 检查通过。
+- 已核对修改前 xr 的独立源码与脚本指纹，备份到 `.build/before-shared-shake/`，同步本次代码、测试、脚本注释及按段文档更新，保留其他工作。无需安装或重启服务。本轮没有调用机器人规划服务、发运动/夹爪命令或云端 API；没有新实机摇动证据。上轮当前姿态 5.63° 的真实只读拒绝记录仍见 `run-WGvN6a`，本轮未重新测量。带盅负载、夹稳、贴桌、实际摇骰效果仍未验证，原小步跟踪问题仍未解决。
+
+## 最新：2026-11-28 第 1 + 第 5 关节配合摇动，只读可行性比较
+
+- 用户提出加入机械臂基座水平旋转，扩大摆幅并加快节奏。本轮将“基座关节”解释为左臂第 1 关节（不是底盘），只读采集活动 URDF、关节状态、控制模式及厂家关节限值，未规划/发送双关节控制轨迹，未使能/切模式/运动，未修改生产源码或限制参数。
+- 新采集时模式 1/ready=true，左臂已改变姿态，关节约 `[-0.70926,2.15502,-0.54935,-1.50740,0.72499,-0.05245]` rad。第 1 轴相对基座竖直偏差 0°，第 5 轴偏差 5.6305°，超过现有甩腕入口 5° 门限；当前姿态不能直接沿用旧水平甩腕运行条件。
+- 用活动 URDF 和既有假设 TCP 参数做 FK 比较，保留原正弦相位起停；按 Bernstein 界计算关节速度/加速度、留 10% 余量，密集采样计算夹爪中心轨迹。仅为研究假设设第 1 轴速度预算 1.2 rad/s、加速度预算 4.0 rad/s²（厂家上限 4.188），第 5 轴 1.2/6.5（厂家上限 6.77）；这些多关节预算没有接入执行，原整臂参数未改。
+- 在当前姿态模型中：仅 J5 ±7° 为约 1.1067 Hz、水平两端总行程 61.68 mm；J1 ±3° + J5 ±5° 同向为 1.3 Hz、97.69 mm；J1 ±4° + J5 ±7° 同向为 1.1067 Hz、132.83 mm；J1 ±2° + J5 ±3° 同向为 1.5 Hz、62.36 mm。以上频率只检查关节导数约束，不代表真实跟踪或获准执行速度；尤其 ±3°/±5° 组合的 TCP 采样峰值约 0.400 m/s，尚未做该速度预算验收，不能绕过原整臂 TCP 限速直接执行。
+- 反向等角度配合（J1 ±3°、J5 ∓3°）在本姿态下末端朝向最大变化约 0.295°，水平总行程 32.97 mm；有利于保持朝向，但不是同向扩大行程的效果。±4°/∓4° 为约 1.1485 Hz、43.94 mm、朝向变化约 0.393°。两轴并非严格平行，不能宣称完全抵消姿态变化。
+- 比较文件保存在本地及 xr `.build/two-joint-analysis/`：`snapshot.json`、`robot.urdf`、`analyze.py`、`comparison.json`。6 个候选均通过该分析的整段关节位置/导数界检查；没有新增生产代码或运行整库测试。夹爪 TCP 采用未独立测量的既有偏置，未得到骰盅中心/杯口的真实轨迹。
+- 结论：双关节配合有潜力在较小单轴摆角下兼顾更大末端行程与更高频率，同向组合适合先研究放大摆动；不能仅将两条单轴命令同时启动。尚需双轴同一时间轴、完整路径/碰撞检查、真实桌面几何、末端速度/加速度与负载/力矩/跟踪验证。新姿态第 5 轴倾斜也需先处理。尚未进行双关节实机测试或带盅摇骰子验证。
+
+## 最新：2026-11-28 键盘会话内左腕试摇
+
+- 用户要求调位、夹住骰盅后直接在键盘程序内摇。新增 `bright2/keyboard_shake.py`，`k` 从当前反馈预览、`y` 执行；需本会话完成 `c`，之后若 `o` 张开需重新 `c`。不会自动抓取；闭合被物体阻挡但命令完成也可进入预览，仍需现场确认夹稳。正常完成保留 mode 29、当前夹爪闭合命令及键盘会话，不调用独立甩腕脚本，不 idle、不回零、不自动松爪；下一次重新规划。取消预览留在原会话。
+- 会话入口采用较低的未实测负载试验参数：默认 J5 ±7°、请求 0.5 Hz、3 周期；允许 1～7°、0.2～0.5 Hz、2～3 周期。速度/加速度预算 0.5 rad/s、1.0 rad/s²，再与当前厂家/URDF 限制取较小值；保留全插值曲线界、10% 余量、水平转轴 ≤5°、MoveIt 单关节扫掠检查。原独立空手甩腕默认值不变。启动脚本只读复制厂家关节限制并保存，未修改厂家配置或服务。
+- 执行前核对起点、左夹爪 fresh/active；执行中保存关节/夹爪反馈，检查非 J5 臂关节漂移 ≤0.015 rad、左夹爪相对变化 ≤0.05 rad；结束验证观测周期数及腕角误差 ≤2°。只监测位置，不能证明抓稳或无滑脱。异常/空格/q/Esc/Ctrl+C 仍取消、切空闲、清理本工具激活的夹爪控制器，不承诺中断或退出后的夹持力，不自动重试。
+- 已同步代码、测试、入口和说明到 xr `/home/xr/workspace/BRIGHT2`，无需安装/重启服务，重新启动键盘脚本生效。原相关文件备份在 xr `.build/before-keyboard-shake/`；文档按段更新，保留其他工作。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v` 和 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 **149 项通过，无跳过**。新增 8 项测试覆盖试验预算/厂家低限、仅 J5 轨迹、闭合前置条件、取消与重复预览、摇完再张开、位置漂移/周期不足/中断，以及不会在正常摇完时 idle 或改夹爪命令；补充原夹爪测试的闭合意图状态断言。shell 语法与 diff 检查通过。
+- xr 当前镜像仍为 `v00.13.16_bright`。真实只读命令 `bash tools/keyboard_left_arm.sh --preview-shake` 记录 `run-WGvN6a`：当前第 5 轴倾斜约 **5.63°**，超过原 5° 门限，按预期拒绝；`status=failed`、`executed=false`、无事件、夹爪无需停用。只确认真实姿态门禁生效，**不能记为完整轨迹规划或实机摇动通过**。需用户调姿后按 `p` 检查，再 `k` / `y`；未自动移动或放宽门限。
+- 本轮未发机械臂轨迹/夹爪命令、未调用云端 API。带盅负载、实际开合/夹持、摇动效果、现场停止响应仍未实测；无骰盅附加碰撞体和杯口贴桌力控。原键盘小步跟踪偏差仍未解决。见 `docs/KEYBOARD_ARM.md`。
+
+## 最新：2026-11-28 键盘左夹爪张开/闭合
+
+- 用户要求补上张开、闭合。新增 `bright2/left_gripper.py` 和对应测试，键盘工具加入 `o` 张开、`c` 闭合、`p` 显示左夹爪反馈；位置运动和绝对目标不隐式开合夹爪。开合期间双臂/身体保持，右夹爪反馈可用时也纳入漂移检查；按键不排队，完成后返回同一键盘界面。已同步 xr，无需 install 或重启服务，重新启动键盘脚本生效。
+- 只读核对当前 `v00.13.16_bright`：原生 `/left_gripper_controller/commands` 为单元素 `Float64MultiArray`；`/left_gripper/joint_states` 为关节 `left_arm_gripper` 的位置/速度/effort。控制器 `normalize_command=false`、限位 0～1.53、启用时自动归位 false，close_check 的命令阈值为 0.001，保持力矩为负方向。采用原始角度闭合 0 / G 夹爪张开 1.526，不套用 API 的归一化开合方向。启动及每次开合前核对参数/反馈/控制器，异常拒绝。
+- 第一次开合键复用现有 STOP/CLOSE、使能、mode 29 流程；按需只激活 `left_gripper_controller`，右夹爪控制器不写。命令从反馈位置以 0.8 rad/s 渐变、约 40 ms 更新一次，不追赶调度延迟；此为命令变化率，不是实机速度保证。目标 ±0.05 rad 内稳定 0.2 秒确认位置到位，渐变后等待最多 3 秒；未改厂家力矩/刚度/阻尼参数。
+- 闭合遇物体无法到 0 时记录 `close_not_fully_reached`，保留明确请求的闭合目标、使用原厂限矩，提示未确认夹稳并允许用户按 `o` 张开，不自动加力/反复补发。到零也不记为抓稳，所有开合记录 `grasp_confirmed=false`。张开超时/反馈失联/漂移则退出。中断未完成开合时先尝试发送新鲜实测位置保持，再切空闲；不猜失联位置，不自动张开。若本工具额外激活夹爪控制器，退出后核对并停用（包括启用回复丢失的情况）；不承诺退出后持续夹持力。
+- xr 新入口只读检查 `run-RKZxX2` 通过：`preview_ready`、`executed=false`，左夹爪反馈约 0.000191 rad，控制器 inactive，`gripper_cleanup.deactivation_needed=false`。本轮未实际开合、未抓物体、未执行机械臂轨迹，也未调用云端 API。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v` 与 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 141 项通过，无跳过。新增 11 项覆盖原始接口/限位拒绝、闭合负噪声和反馈失联、命令范围与渐变、张开阻挡/闭合未到位区分、停止保持、只激活/停用左控制器、启用回复丢失清理，以及键盘开合不发臂轨迹/中断不执行下一键。旧源码/键盘测试/文档备份在 xr `.build/before-keyboard-gripper/`；diff/shell 语法检查通过。
+- 未验证：实际开合方向与到位、启停响应、接触物体后的夹持力、退出后的负载保持、带盅摇动。原有小步跟踪偏差仍未解决。夹住物体后应先放稳再退出；不要把新增开合或闭合位置到位当成带盅甩腕通过。
+
+## 最新：2026-11-28 左臂输入绝对坐标目标，零偏移到 TCP 点
+
+- 用户提出将 `request_object_pose.sh` 输出的 `left_neutral` XYZ 输入键盘控制工具，并明确选择“直接到输入的坐标点（不自动抓取）”。新增 `--target-left-neutral X Y Z`（米）：默认只读规划；`--execute` 下先按 `g` 从当前反馈规划，显示目标/距离/耗时/到位标准，再按新输入的 `y` 才执行，其他普通键取消。执行后返回键盘微调界面，退出保持位置，不自动 home 或抓取。
+- 显式将输入解释为 left_neutral 系的左夹爪 TCP 中心，使用 `base_to_arm @ kin.zero` 进行参考系转换，逆解使用完整 link6→TCP 偏置，不混用相机/右臂/法兰点。目标不加偏移、不使用骰盅朝向控制夹爪，不读取/重放旧 PoseBridge 轨迹。数值是人工固定目标，不自动追踪目标移动。
+- 大范围到点复用已有 `inverse_tcp` 位置优先求解、MoveIt 左臂规划和五次重定时；沿用项目绝对到点的 10 mm / 相对起始朝向 10° 验收，并在预览打印。原 5 mm 点动的 ≤2 mm / 1° 检查不变。两者限速均为 TCP 0.02 m/s、关节 0.10 rad/s；绝对目标允许最多 120 秒轨迹，不套用单步 5 秒和 0.105 rad 范围。右臂轨迹、头部/升降保持，无夹爪命令。规划是关节路径，不承诺 TCP 直线或场景外桌面/骰盅无碰撞。
+- 用户提供的点 `[0.486096,-0.150752,-0.088895]` 已在 xr 真实只读规划通过，记录 `run-KbWAu8`：`preview_ready`、`executed=false`，距当前 TCP 约 310.5 mm，轨迹预计 40.4 秒；生成轨迹右臂最大变化为 0。逆解计算误差接近数值精度，不代表外部定位/实机精度。
+- 实际 SSH TTY 验证 `g` 规划→`n` 取消→`q` 退出，记录 `run-qWToiX`，未按执行键、未使能/切模式/运动。验证了用户看到完整预览后可以取消，未自动执行或重复旧命令。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 130 项通过、无跳过；新增覆盖 neutral/TCP 转换、零偏移、非法输入、绝对到点验收标准、只读/取消/无确认不使能、确认后执行并继续微调、未设置目标的行为。`git diff --check` 和 shell 语法通过，代码/说明已同步，无需 install/重启。
+- 未验证：绝对坐标实机运动、物理定位精度和负载/接触。上一条键盘点动跟踪偏差尚未修复，新增模式不应被描述为该问题已解决；失败诊断和停止机制保留。现场物体/身体移动后需重新获取坐标，不能继续使用示例旧点作为实时观测。
+
+## 最新：2026-11-28 键盘首次实机到位失败，补充停止前诊断
+
+- 用户运行 `run-18ORg7`，按 `w` 请求前移 5 mm，约 1.326 秒轨迹执行后在独立到位检查失败，已确认空闲。实机尝试来自用户，本轮未主动执行任何运动。旧日志事件停留在 `executing`，没有保存到位等待期间的实际误差。
+- 用该次 URDF、TCP 标定及退出后的关节反馈离线重建：实际相对启动 XYZ 变化约 `[+4.221,-0.904,-5.453]` mm，距目标 5.582 mm，朝向误差 1.080°；第 4 关节目标差 1.306°（0.02280 rad）。这是编码器 FK 推算，不是外部量测；退出反馈在切空闲后取得，不能将这些数值直接当作等待期间误差。
+- 复用 `Robot.execute` 的关节到位检查允许 0.03 rad（约 1.72°），键盘 `wait_arrival` 另要求 TCP ≤2 mm（5 mm 步长时）、朝向 ≤1°，连续满足 0.2 秒，最多等待 3 秒；两级验收解释了执行结束后仍会停止。只读核对当前控制器 `open_loop_control=true`，命令接口 position，镜像仍为 `v00.13.16_bright`；未改变控制器或 safety_controller 参数。关节残差的硬件原因尚未确认，不能断言为 deadband 或单纯延迟。
+- 新增 `arrival_sample` 和 `ArrivalNotReached`：保存切空闲前约 20 Hz 的有时间戳到位样本、最后一次样本、XYZ 残差、朝向误差、逐关节残差和门限；失败事件记为 `arrival_failed`，终端打印实际值/允许值/最大偏差关节，然后照常停止清理、不自动补步。未放宽原验收标准、未改速度/步长/轨迹或其他任务执行器。源码已同步 xr，旧版备份在 `.build/before-keyboard-arrival-diagnostics/`，无需 install/重启。
+- 本地及 xr 各 126 项完整测试通过、无跳过，新增覆盖失败样本与数值提示、朝向/单关节区分、稳定到位采样，以及失败证据写入后只清理一次且不执行下一按键。验证命令仍为本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v`。没有新实机运动验证，实际点动偏差尚未解决。
+
+## 最新：左臂键盘点动工具，已同步 xr 并完成只读验证
+
+- 用户要求键盘控制左臂，先摆到合适位置再接续摇骰子。新增 `bright2/keyboard_arm.py`、`tools/keyboard_left_arm.sh`、`tests/test_keyboard_arm.py`、`docs/KEYBOARD_ARM.md`，README 增加入口。已核对 xr 主容器仍为 `v00.13.16_bright`，复用模块指纹一致；保留其他未提交开发及私有配置。
+- 默认只读检查，`--preview-key r` 等只读规划；`--execute` 要求 TTY，第一个运动键才使能。`w/s` 前后、`a/d` 左右、`r/f` 上下，默认 5 mm；`1`～`6` 选左臂关节，`[`/`]` 减/加 1°。平移使用 base_link 和完整 TCP，局部逆解每轴变化 ≤0.10 rad、目标朝向变化 ≤0.5°；无解拒绝。步长可选 1～10 mm、0.2～2°。
+- 复用 MoveIt 规划、五次插值重定时和双臂 Action；右臂轨迹保持、头部/升降保持、不发夹爪命令。TCP 参考限速 0.02 m/s、关节 0.10 rad/s、加速度沿用 0.50 rad/s²，单步 ≤5 秒。检查曲线关节界、数值采样的路径/朝向、非活动关节漂移、反馈新鲜度、模式、起点变化和小步到位，失败不自动补步。
+- 每步完成后松键再按，规划/执行期间丢弃运动键，输入静默 0.3 秒后才接收新键，不排队。空格/`q`/Esc/Ctrl+C 停止退出，SIGTERM/SIGHUP/检测到 EOF 同样清理；复用 Action 取消和确认空闲。退出不回零以保留摆位，不改变推理会话的 `home_on_stop=true`。`p` 显示反馈位置与第 5 轴水平甩腕方向检查；退出后另行运行现有甩腕入口，不自动摇动。
+- xr 真实只读预览成功：`run-Ax3MTX` 第 5 关节 +1°（约 0.884 s）、`run-MyDlSF` 向上 5 mm（约 0.939 s）、`run-A8hTbS` 向左 5 mm（约 1.612 s）；均 `executed=false`，生成轨迹右臂最大变化为 0。`run-WyikYD` 向后 5 mm 被拒绝：局部解位置误差约 0.02 mm、朝向变化 1.27° 超过 0.5°，未运动；部分方向需先单关节微调。
+- 实际 SSH TTY 交互仅按 `p`、`q`：`run-5MxUgM` 状态 `stopped`、`executed=false`、`events=[]`，未使能、切模式或运动。记录在 xr `.build/keyboard-arm/run-*/`。本轮没有实际点动、甩腕或 API 请求，也没有 install/重启。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 123 项通过，无跳过。新增 13 项覆盖坐标/TCP、局部无解/限位、路径/时长拒绝、漂移/起点变化、输入丢弃/EOF、运动中停止取消、未运动不误报到位、只读/TTY 边界、使能/执行失败清理和保留位置退出。shell 语法与 `git diff --check` 通过。
+- 未验证：键盘实机点动的方向、精度和停止响应；带盅负载/抓稳、杯口接触桌面及骰子翻滚仍未验证。现有高速甩腕仍仅为空手悬空验证。本工具不是贴桌力控，规划场景未必含桌面/骰盅；SSH/ROS 异常下软件停止不保证即时，需现场急停兜底。
+
+## 最新：保持至少 ±7°，开放预算参数并只读核算现有约束
+
+- 用户询问能否更快及修改运动参数，并明确选择“保持至少 ±7°，先看现有约束下能提多快”。本轮只计算、测试、同步代码及真机只读预览，没有使能、切模式、运动或修改厂商配置；未继续缩小摆幅。
+- `bright2/wrist_shake.py` 新增 `--max-velocity-rad-s`、`--max-acceleration-rad-s2`，默认仍为 1.2 rad/s、6.5 rad/s²，原 ±7° / 请求 1.2 Hz / 3 周期默认不变。显式参数必须正且有限，超过厂家/URDF 对应上限拒绝；未显式指定时仍采用原默认与厂家限制较小值。修复厂家 NaN 限值可能被 min 隐藏的问题。报告增加请求预算、厂家上限、生效预算、各项重定时倍率及当前瓶颈。
+- 机器人预览命令：`bash tools/test_wrist_shake.sh --amplitude-deg 7 --frequency-hz 1.5 --max-velocity-rad-s 6.77 --max-acceleration-rad-s2 6.77`。结果 `run-Vs98cs` 为 `preview_ready` / `executed=false`，厂家配置均 6.77，当前瓶颈 acceleration；重定时倍率 1.32818，实际计划巡航 1.12936 Hz，3 周期含起停 3.74182 s。角速度界 0.86726 rad/s、加速度界 6.15455 rad/s²，保留 10% 余量。相对现默认约 1.10669 Hz，仅增加约 2.05%；本档未做实机运动验证。
+- 以上为当前正弦/相位起停波形的受限结果，不是硬件物理最大能力或全波形最优解。±7° 正弦的 `a_peak=A*(2*pi*f)^2`：1.5 Hz 需约 10.8522 rad/s²、2 Hz 需 19.2928 rad/s²，未计起停和余量，均超过当前厂家 6.77。未因用户询问参数就提高厂家文件上限或绕过检查。
+- 新增测试覆盖显式预算、厂家/URDF 更低上限、超限/NaN/非正参数拒绝、速度上限增大仍受加速度约束，以及无效厂家配置不被本地限值隐藏。本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 各 110 项通过、无跳过；`git diff --check` 通过。源码、测试、文档已同步；旧源码/测试备份在 xr `.build/before-wrist-tuning/`。无需 install/重启或 API。
+- 未解决：保持幅度并显著加快仍需进一步评估波形及厂家允许的加速度/负载/跟踪能力。带盅、接触桌面和摇骰子效果仍未验证。
+
+## 最新：PoseBridge 骰盅单次定位接入，只读坐标和目标预览通过
+
+- 按用户选定范围新增 `bright2/posebridge.py`、`posebridge_settings.py`、`object_pose.py`、`object_pose_preview.py`、`tools/request_object_pose.sh`、`tests/test_posebridge.py` 及 `docs/POSEBRIDGE.md`。主机复用 `/home/xr/code/PoseBridge_OneTime/scripts/request_pose.py`，每次新图/新请求；容器临时 worker 使用现有 ROS、标定、IK 和平滑轨迹代码。没有执行选项，不使能、不切模式、不发 Action、不回零、不操作夹爪，不修改厂商源码或安装/重启 overlay。
+- 默认 `bash tools/request_object_pose.sh` 输出骰盅模型原点在 `head_camera`、`left_neutral`、`right_neutral` 中的 XYZ/完整矩阵/RPY，TCP 目标状态 `not_configured`。显式 `--arm left|right --target-offset-object X Y Z` 才预览一个物体坐标偏移对应的单臂 TCP 位置目标；物体朝向仅旋转偏移，工具仍位置优先、相对起始朝向最多 10°。没有把骰盅原点默认当作抓取点。
+- 复用现有运动/规划互斥锁；要求 mode=1/ready=true、身体在 lift=0.40/head pitch=0.24/yaw=0。等待及规划时持续处理 ROS 反馈，双臂相对开始变化超过 0.015 rad、身体偏离、反馈/模式失联均拒绝。匹配本次采集时间的 CameraInfo 与关节/neutral 反馈（最多 80 ms），核对内参、光学系、尺寸及厂商源参数指纹。严格检查结果状态、刚体矩阵、有限值、请求时间戳；默认 15 秒时效门限，规划完成后复核，失败目标失效，不复用旧响应。
+- 根目录 `config.local.json` 支持可选 `posebridge` 段；省略时采用模板默认值。本次未输出或修改私有配置内容，保留已有密钥和参数。新感知入口只校验自己的配置，不要求 Wall-X Key 或其他 Wall-X 参数正确；手动入口发送配置前过滤主机专属段，v4 overlay 无需重装。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q` 和 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 均 **108 项通过，无跳过**。新增测试覆盖矩阵方向/完整位姿往返、物体偏移旋转、未知/失败/过期响应、无目标不复用、时间戳/内参匹配、状态漂移、只读方法拒绝运动、默认不规划及结束过期失效、HTTP 503/超时/非法 JSON、错误正文不透传、私有配置隔离及旧手动参数兼容。配置检查、shell 语法和 diff 检查通过。
+- xr 真实感知 `run-zvjp_quz`：状态 `observed`，请求 `029044aee1104beabea1dab6da6136e3`；采集到结果约 1.461 秒，调用到结果约 2.362 秒；预览结束观测年龄 1.681 秒，最大采集/反馈时间差 1.858 ms。头部 XYZ 为 [-0.017784,-0.093886,0.667732] m；双臂转换已输出；TCP 目标未配置。
+- xr 显式零偏移几何诊断 `bash tools/request_object_pose.sh --arm left --target-offset-object 0 0 0`，`run-e1u_iwmh`：状态 `preview_ready`，请求 `4cf925b2c24c416680ee7a870172bc0c`；采集到结果约 1.343 秒，调用到结果约 2.163 秒；预览结束观测年龄 2.018 秒，最大时间差 1.794 ms。左臂逆解及单段轨迹规划通过，预计 8.21 秒。该零偏移只用于诊断，未写入持久配置，也不表示抓取点已定义。两个运行均 `executed=false`；所记录全部关节起末最大变化约 0.0003815，未发送运动命令。
+- 真实调用的是 PoseBridge，两次请求结果为不同观测；未确认场景在两次请求间静止，不能据此声称位置重复性或模型尺度/朝向精度已验证。未调用 Wall-X、未验证物理到位、右臂真实规划、抓盅、带盅甩腕或读点。模型原点/轴向/尺度/对称性、抓取偏移、现实障碍和物理精度仍需后续确认；15 秒时效是只读预览初始门限，不授权实机执行。
+- 另外发现 xr 已有根配置不能通过 Wall-X 的 embodiment 检查；使用同步前备份的原版 `session_settings.py` 同样复现，属于已有配置问题。本次未更改该字段；视觉入口已独立读取自己的配置并实测通过，不把这个既有失败当作手动模式回归通过。
+- 源码/说明已同步 xr，无需 install；被修改旧文件备份在 xr `.build/before-posebridge/`。本次记录位于 `.build/posebridge/run-*/`，包含原始成功响应、只读预览、客户端源码哈希及非秘密子配置；保留原有未提交实验改动，未创建 Git 提交。
+
+## 最新：第 5 关节水平甩腕提速，默认 ±7° / 请求 1.2 Hz
+
+- 用户已确认第 5 轴方向正确，连续要求再快一些。本轮保留空手悬空、仅第 5 轴运动，其他关节/身体保持。先将独立腕部加速度预算 5.0→6.5 rad/s²；每次仍读取厂家第 5 轴上限 6.77 并取较小值，保留 10% 重定时余量。未改变原整臂限速、控制器配置、厂家文件或追踪/停止检查。
+- 第一档 ±10° / 请求 1 Hz：只读预览 `run-KOXbMU`、实机 `run-lkf47p` 成功。规划巡航 0.92607 Hz、含起停 4.51935 s；反馈过零间隔估算 0.92600 Hz，相比上一轮 `run-xp2jFK` 的 0.81209 Hz 约快 14%。1143 样本确认 3 周期，反馈 −9.8138°～+9.8793°，终点 −0.6338°，其他关节最大漂移 0.0003834 rad；结束确认空闲。
+- 用户仍要求更快，已说明加速度接近配置上限、需缩小摆幅来加快节奏。最终 CLI 默认改为 ±7°、请求 1.2 Hz、3 周期；加速度预算保持 6.5，不再提高。新的角速度峰值不比 ±10° 档更高，这次提高的是往复频率。
+- 最终只读预览 `run-MPLUg3`、实机 `run-Vv5TGf` 通过。规划巡航 1.10669 Hz、含起停 3.81439 s；反馈连续两次巡航上升过零间隔估算 1.10624 Hz，比上一档约快 19.5%。967 个反馈样本确认 3 周期，反馈 −6.8412°～+6.9068°，终点 −0.6776°，其他关节最大漂移 0.0003834 rad（约 0.022°）。状态 `wrist_shake_complete`，结束已确认空闲；没有自动 home。上述频率估计来自编码器反馈，不是外部运动测量。
+- 两档报告均保存在 `.build/wrist-shake/run-*/wrist_shake.json`，另存 `speed-comparison.json`。第一档前的源备份在 `.build/before-wrist-speedup/`。源码、测试及 `docs/WRIST_SHAKE.md` 已同步；原命令 `bash tools/test_wrist_shake.sh --execute` 使用新默认值；`--amplitude-deg 10 --frequency-hz 1` 可重现较大幅度档位。无需 install/重启或 API。
+- 新增测试验证提高本地预算后仍服从更低厂家上限，以及减幅后频率提高、连续曲线加速度限值和其他关节保持。首档本地/xr 各 95 项通过；最终完整测试命令本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q` 当时 106 项通过，xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 当时 107 项通过，均无跳过；仓库其他开发同时新增测试，以各次实际输出为准。`git diff --check` 通过。
+- 未验证：用户对最新节奏的主观评价、夹持骰盅后的负载/抓持力/杯口轨迹、桌面接触和骰子翻滚。仅凭空手快摆不能宣称已能摇骰子。
+
+## 最新：用户指定水平甩腕，默认改为第 5 关节并完成空手实测
+
+- 用户否定第 6 关节滚转，明确要求倒数第二个关节快速运动，实现水平甩腕。`bright2/wrist_shake.py` 的轨迹、扫掠规划、厂商/URDF 限值索引及反馈统计统一改为第 5 关节；保持第 1～4、6 关节、另一臂和头部/升降。未提高此前的幅度/频率或限值，旧第 6 关节实测不能当作用户目标已满足。
+- 新增基于当前活动 URDF、身体姿态和前级臂关节角的转轴方向核验：第 5 关节转轴相对 base_link 竖直方向超过 5° 时拒绝，不自动搬动手臂。报告保存方向向量和偏差。此检查针对基座水平，不代表已标定真实桌面法线。
+- 机器人只读预览 `run-TyFwMJ` 通过。延续用户已确认的空手悬空测试，实机 `run-xp2jFK` 完成：只动 `left_arm_joint5`，指令 ±10°、3 周期；受限后巡航 0.8122 Hz、含起停 5.1248 s。当前轴偏离基座竖直 0.0751°。1294 个反馈样本确认 3 周期，实际编码器偏移 −9.6826°～+9.7919°，最终误差 −0.7650°，其他 11 个臂关节最大漂移 0.0003834 rad（约 0.022°）。状态 `wrist_shake_complete`，确认空闲，未自动回 home。
+- 测试同步切换至第 5 关节，覆盖只动第 5 轴且第 6 轴保持、正确选取其限位/速度/加速度、反馈统计和绕行拒绝；新增当前旋转轴倾斜超限拒绝测试。本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 各 94 项通过，无跳过；shell 语法和 `git diff --check` 通过。
+- `tools/test_wrist_shake.sh` 入口不变，默认预览，`--execute` 实际运动；源码和 `docs/WRIST_SHAKE.md` 已同步，无需 install/重启，未调用 API。原第 6 轴版本备份在 xr `.build/before-wrist-joint5/`。
+- 当前仅空手水平摆腕及控制反馈通过，用户对本次动作视觉效果尚未反馈；带骰盅、接触桌面、骰子翻滚和揭盅读点仍未验证。
+
+## 最新：按用户纠正改为单独第 6 关节甩腕，空手实测通过
+
+- 用户的最终场景是 1 颗 16 mm 骰子、口径 70 mm 骰盅朝下罩住后摇动。用户先要求空手悬空验证，随后明确纠正：要只动末端、甩手腕，不是整臂平移；不得将先前平移结果视为满足用户要求。
+- 新增 `bright2/wrist_shake.py`、`tools/test_wrist_shake.sh`、`tests/test_wrist_shake.py`、`docs/WRIST_SHAKE.md`。仅驱动第 6 关节，前 5 个关节、另一臂和头/升降保持启动位置。URDF 第 6 轴为局部 X（沿前臂滚转），第 5 轴为局部 Z，后者未驱动。默认只读预览；`--execute` 才实机执行，退出切空闲，不自动 home。
+- 正弦角度配合平滑相位起停；换向保持非零加速度，无额外停留。厂家规划器检查完整单关节角度范围，若需要其他关节移动就拒绝。控制器五次插值的 Bernstein 界检查腕角/速度/加速度并统一放慢，留 10% 余量；实际频率明确打印，不把请求频率当实测。
+- 只读核对 `/xr_moveit_server_node` 的 `moveit_config_package=ex001_moveit_config`，配置在 `ex001-moveit_servo-1:/opt/xr/bot/ex001_moveit_config/share/ex001_moveit_config/config/joint_limits.yaml`；厂家第 6 关节速度/加速度上限均 6.77（rad/s、rad/s²）。新入口每次读取并保存配置指纹，额外将本空手测试限制为 1.2 rad/s、5.0 rad/s²，仍与厂家/URDF 取较小值。原整臂平移的速度/加速度配置未修改，未改控制器配置或厂商源码。
+- 执行复用模式/反馈新鲜度、Action 和取消机制；新增其他 11 个臂关节漂移超过 0.015 rad 即中止。反馈需观测正负幅度及返回才能计周期，最后腕角误差须不超过 2°。同现有入口共用互斥锁。
+- 真实只读预览 `run-CAeYGX` 通过。用户确认空手悬空并纠正动作后实机运行 `run-qYFmtV`：左腕 ±10°、请求 1 Hz、3 周期；受限后巡航频率 0.8122 Hz，轨迹含起停 5.1248 s，速度界 0.8907 rad/s、加速度界 4.5455 rad/s²。1293 个反馈样本确认 3 周期，偏移约 −9.5296°～+9.5296°，最终误差 −0.8306°，其他臂关节记录中的最大变化为 0；Action 成功、空闲反馈确认，状态 `wrist_shake_complete`。这些是编码器反馈，不是外部量测；用户对视觉效果尚未反馈。
+- 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 均 93 项通过，无跳过；shell 语法和 `git diff --check` 通过。新增测试覆盖时间反转、波形导数/起停、整段限值、其他关节保持、规划绕行拒绝、反馈周期、运行中非活动关节漂移和默认预览不使能/失败清理。源码已同步，无需 install/服务重启。本次没有调用真实 API。
+- 保留本轮早先误解下的平移入口 `bright2/reciprocate.py`、`tools/test_reciprocate.sh`、测试及 `docs/RECIPROCATE.md`，不作为后续摇骰子方案。平移 `run-tflROk` 10 mm/4 s/3 次执行完成，反馈范围 −3.23～13.21 mm，用户反馈幅度小、速度慢。首次停止测试的外部监视器将 flock 父进程也计为目标，因此未发信号，`run-0zFima` 正常结束；限定 Python 进程后，`run-XxFLDQ` 在执行约 3 s 发送 SIGINT，日志 `interrupted`、`cleanup_idle_confirmed=true`。独立 3 s 只读复查 mode=1/ready=true，末 1 s 的 250 个关节反馈最大范围 0.0003815 rad，记录 `stop-readback.json`。这是平移入口的中断验证；甩腕入口尚未单独实测中断，复用相同取消/空闲路径。
+- 未验证：夹持骰盅的惯量/抓稳、杯口轨迹、桌面接触、骰子是否翻滚、自动揭盅或读点。不能把空手甩腕通过等同于带盅摇骰子通过；先观察实际滚转方向是否符合用户预期，再决定后续幅度/频率和夹持测试。
 
 ## 最新：用户确认可用，保存当前版本
 
@@ -237,3 +396,10 @@ BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" \
 交接文档已提交。本次在项目中新增手动模式代码、测试、配置示例、overlay 生成器及说明，未创建 Git 提交；没有修改容器安装源码、配置、镜像或服务。提交记录以 `git log` 为准。
 
 后续 agent 应在此处追加实际完成情况，同时更新已过时的描述，不要把本节的建议标为完成。
+
+## 2026-11-28：提交前验证
+
+- 汇总 PoseBridge 单次定位、左臂键盘摆位与夹爪控制、绝对目标朝向、同会话试摇，以及往复/双关节/甩腕工具和对应文档、测试。
+- 本机与机器人源码逐文件核对一致；保留本机文档中已有的用户确认记录。
+- 本机 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`：167 项通过；机器人使用 `.build/vendor-snapshot` 的同一测试命令：167 项通过，均无跳过。
+- 本次仅离线验证与版本提交，不代表新增实机验证；私有配置与运行产物不纳入提交。
