@@ -1,0 +1,88 @@
+# 架构与现有代码入口
+
+## 职责划分
+
+Wall-X API 根据图像、机器人状态和任务指令预测动作。机器人 client 负责采集、协议转换、插值、控制和循环调度。harness 是可选的自定义中间层，用于任务拆分、观测处理、动作检查和记录；本仓库尚未实现它。
+
+```text
+ROS 状态缓存和三路相机
+  → EX001 client 构造内部观测
+  → public_api_codec.encode_form2
+  → WebSocket + MessagePack
+  → Wall-X API
+  → public_api_codec.decode_form2
+  → 同步或 RTC 调度、插值、C++ dispatcher
+  → 机器人执行
+```
+
+## 源码所在位置
+
+以下目录都在 `ex001_client-robot_client-1` 容器内：
+
+```text
+/opt/xr/bot/x2robot_client/share/x2robot_client/scripts/
+/opt/xr/bot/x2robot_client/lib/python3.12/site-packages/x2robot_client/
+```
+
+可以直接只读查看，例如：
+
+```bash
+docker exec ex001_client-robot_client-1 sed -n '303,346p' \
+  /opt/xr/bot/x2robot_client/lib/python3.12/site-packages/x2robot_client/public_api_codec.py
+```
+
+下表行号对应 2026-11-27 核对的安装版，仅帮助定位；升级后用函数名重新搜索。
+
+| 文件 | 入口或附近行号 | 用途 |
+|---|---|---|
+| `scripts/start_ex001.sh` | 文件入口 | 加载 `session_env.sh`，执行 Python 启动器 |
+| `scripts/start_ex001.py` | `run("EX001")` | 机型入口，主体在 `infer_session.py` |
+| `scripts/infer_session.py` | `build_parser:95`、`build_model_info`、`run:541` 附近 | 参数解析、dry-run/check、INIT/START、STOP/CLOSE、可选回零 |
+| `public_api_codec.py` | `apply_public_v2_task_defaults:75`、`session_config:199` | 公共协议默认参数与配置校验 |
+| `public_api_codec.py` | `encode_form2:303`、`decode_form2:415` | 内部观测与公开 API 报文的双向转换 |
+| `public_api_codec.py` | `encode_prev_action_chunk:285` | RTC 内部 14 维前缀拆成双臂字段 |
+| `ex001_state.py` | `_pose_to_euler_gripper:63`、`collect_ex001_state:87` | 一致读取状态、四元数转 RPY、底盘速度差分 |
+| `inference_client.py` | `RobotClient:199`、`connect:566` 附近 | WebSocket、metadata、MessagePack、错误处理、公开协议边界 |
+| `ex001_client.py` | `EX001Client:85`、`_execute_actions:1546` | EX001 同步观测和动作执行 |
+| `ex001_client_rtc_async.py` | `EX001AsyncClient:161` | EX001 x86 RTC 客户端 |
+| `robot_client_base_async.py` | `shift_action_chunk:109`、`_augment_with_rtc:2008` | RTC 移位、延迟、动作队列；本次只核对了相关片段 |
+| `robot_io.py` | `read_state_snapshot` 等 | ROS/C++ 状态缓存接口，需改底层时继续阅读 |
+| `adaptive_rtc.py` | 配合异步基类 | 基于延迟调插值倍数和同步降级，深入修改前需继续审阅 |
+
+## 关键字段转换
+
+| 内部字段 | 公共 API 字段 |
+|---|---|
+| `views.camera_front` | `observation.images.front` |
+| `views.camera_left` | `observation.images.left_wrist` |
+| `views.camera_right` | `observation.images.right_wrist` |
+| `state.follow1_pos` | `observation.state.left_ee` |
+| `state.follow2_pos` | `observation.state.right_ee` |
+| `state.head_pos` | `observation.state.head_pose` |
+| `state.lift` | `observation.state.lift`，标量 |
+| `state.velocity_decomposed_odom` | `observation.state.car_pose`，速度 |
+| 未直接映射的内部状态 | `observation.extra_state` |
+
+`follow1_pos / follow2_pos` 各 7 个数是 `[x,y,z,roll,pitch,yaw,gripper]`。状态采集代码从末端四元数通过 SciPy `Rotation.from_quat(...).as_euler("xyz")` 转换，再由 codec 原样拆分。不能仅凭某处旧注释写了 ZYX 就再次倒序。
+
+`encode_form2` 是字段适配器，没有替你做任意外部 SDK 到机器人本体的基座/TCP 标定。自行输入观测时，需要确认物理参考系、单位和末端点。
+
+头部原始反馈 `[pitch,yaw]` 被换成 `[yaw,pitch]`。底盘 `observation.state.car_pose` 是相邻底盘位姿差分得到的 `[vx,vy,wz]`；`extra_state.car_pose` 才是相对推理起点的位姿，二者不能互换。
+
+## 动作长度与插值
+
+公开响应中每臂通常是 32 帧预测。`decode_form2` 将位置、RPY、夹爪重新组合，并在前面补当前实测状态，形成通常为 `[33,7]` 的内部轨迹；`action_pred` 由双臂拼成 `[33,14]`。因此内部 33 行不代表云端额外预测了一帧。
+
+若自己写 harness，直接返回完整公开响应，不要自行补第 0 行，避免 client 再补一次。响应各部位必须长度一致、维度正确且数值有限。
+
+## 启动和退出行为
+
+`infer_session.py` 中，`--dry-run` 分支在创建 ROS 服务客户端之前返回。`--check` 分支独立进行 API 检查。正常分支会使能硬件、关闭遥操作转发、INIT、切换推理模式、START。
+
+`Ctrl+C` 后正常清理为 STOP → CLOSE。只有显式设置 `--home-on-stop` 且满足代码中的启动、停止和清理成功条件时才继续回零；当前 `home()` 使用 mode 11，等待 FINISH 后切回 mode 1。不能把它当成仅双臂 mode 9 回零。
+
+## 开发边界
+
+新增任务逻辑优先放在 BRIGHT2 中。现有容器代码有诸如 B7、控制上下文等额外分支，但本次未确认这些分支适用于本项目或当前云端服务，不能因目录里有代码就默认启用。
+
+目前没有定位到此安装版对应的可维护源码仓库或构建流程。直接改容器文件可能随重建丢失；需要修改 client 时先补齐源码与部署链路记录。

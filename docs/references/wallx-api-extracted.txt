@@ -1,0 +1,1693 @@
+Wallx API + 推理教程
+一、Wallx-API 接口使用说明
+这份文档给选手开箱使用。本体按实机写：量子 1 号 Pro 用 quanta_x1_pro/gripper-g 或
+quanta_x1_pro/gripper-h，桌面主从用 teletwin_desktop/gripper-g 或 teletwin_desktop/gripper-
+h。左右臂状态必传，按这条做 zero-shot，不另做微调。头、升降、底盘状态可以随请求一起发（可
+选）；不需要服务端返回这三项动作时，用 return_body 关掉。
+
+请求链接
+   代码块
+   1   URL: wss://maas-api.x2robot.com/v1/vla/wallx
+   2   Key: sk-yzwCHd92qKpxxxxxxxxxxxxxxxxxxxxxxx
+
+
+
+请求需要私钥 key：请发送邮件至 wallxapi@x2robot.com 申请 API Key，邮件标题建议写「Wall-X
+API Key 申请 - 姓名 - 机构」，并在正文中填写以下信息：
+1. 姓名：真实姓名
+2. 电话：便于联系的手机号码
+3. 机构：所在学校、实验室或公司全称
+4. 学历：例如本科在读、硕士、博士
+5. 职业：例如学生、研究员、算法工程师
+6. Google Scholar：个人主页链接（没有可填「无」）
+7. GitHub 主页：个人主页链接
+8. 技术博客：个人博客、知乎、CSDN 等链接（没有可填「无」）
+9. 测试环境：真机或仿真；仿真请注明使用的仿真平台
+10. 测试本体：例如桌面双臂主从 TeleTwin Desktop（G / H 夹爪）、量子一号 Pro 真机（G / H 夹
+    爪）
+
+
+目前 API 支持的本体如下：
+1. 桌面主从机器：TeleTwin Desktop
+（1）同步推理模式
+teletwin_desktop的桌面主从用双臂做 zero-shot。状态只有左右臂。成功响应只有
+embodiment 和 actions ，里面是两只手臂未来的主臂目标。
+
+
+
+
+  代码块
+  1   import os
+  2   from pathlib import Path
+  3   
+  4   import msgpack
+5    import msgpack_numpy
+6    import websockets.sync.client
+7    
+8    msgpack_numpy.patch()
+9    
+10   
+11   def jpeg_bytes(path: str) -> bytes:
+12        return Path(path).read_bytes()         #   直接发 JPEG 字节；也可以改成 Base64 字符串
+13   
+14   
+15   payload = {
+16        "embodiment": "teletwin_desktop/gripper-g",
+17        "normalization": "provided",
+18        "instruction": "folding clothes",
+19        "observation": {
+20              "images": {
+21                    "front": jpeg_bytes("front.jpg"),
+22                    "left_wrist": jpeg_bytes("left_wrist.jpg"),
+23                    "right_wrist": jpeg_bytes("right_wrist.jpg"),
+24              },
+25              "state": {
+26                    "left_ee": {
+27                          "position": [0.2905, 0.0224, 0.3754],
+28                          "rotation_rpy": [0.2968, -0.3565, -0.1049],
+29                          "gripper": 0.107,
+30                    },
+31                    "right_ee": {
+32                          "position": [0.2825, -0.0510, 0.3906],
+33                          "rotation_rpy": [0.0270, -0.5094, -0.3716],
+34                          "gripper": 0.119,
+35                    },
+36              },
+37        },
+38   }
+39   
+40   with websockets.sync.client.connect(
+41        "wss://maas-api.x2robot.com/v1/vla/wallx", additional_headers=
+     {"Authorization": "Bearer " + os.environ["WALLX_API_KEY"]}, max_size=None,
+     open_timeout=30
+42   ) as ws:
+43        metadata = msgpack.unpackb(ws.recv())
+44        assert metadata["model"] == "wall-x"
+45        assert metadata["model_version"] == "2610-dualhead-v2"
+46        ws.send(msgpack.packb(payload))
+47        response = msgpack.unpackb(ws.recv())
+48        if isinstance(response, dict) and "error" in response:
+49              err = response["error"]
+ 50              raise RuntimeError(f"{err['code']}: {err['message']}")
+ 51   
+ 52   print(response["embodiment"])
+ 53   left = response["actions"]["left_ee"]
+ 54   print(left["position"][0])              #   第 1 帧 xyz
+ 55   print(left["rotation_rpy"][0])
+ 56   print(left["gripper"][0])
+
+
+
+默认是裸vla模型，如果你想结合 agent 来使用，可以设置 use_agent 为 True：
+  代码块
+  1   payload = {
+  2        "use_agent": true,
+  3   }
+
+
+
+
+API 的返回如下：同一下标是同一帧。下面只写出前 2 帧。
+  代码块
+  1   
+  2   {
+  3       "embodiment": "teletwin_desktop/gripper-g",
+  4       "actions": {
+  5        "left_ee": {
+  6            "position": [[0.3003, 0.0232, 0.3729], [0.3011, 0.0238, 0.3724]],
+  7            "rotation_rpy": [[0.3000, -0.4012, -0.0879], [0.3012, -0.4020, -0.0861]],
+  8            "gripper": [0.1044, 0.1040]
+  9        },
+ 10        "right_ee": {
+ 11            "position": [[0.2825, -0.0510, 0.3906], [0.2826, -0.0508, 0.3904]],
+ 12            "rotation_rpy": [[0.0270, -0.5094, -0.3716], [0.0272, -0.5090, -0.3710]],
+ 13            "gripper": [0.1188, 0.1186]
+ 14        }
+ 15       }
+ 16   }
+
+
+
+
+（2）RTC异步推理模式
+RTC 用来把前后两次预测接上。机器人还在执行上一轮已经发出的帧时，新的一次预测要从这些帧后
+面继续，两条轨迹才不会在衔接处岔开。
+              的桌面主从按下面的循环做。相邻两帧间隔 33.7 毫秒。每一轮只下发 6 帧，
+teletwin_desktop
+大约 0.2 秒，然后用新的图像和状态再请求。
+
+1. 第一帧按第 1 节发。请求里不要写 use_rtc 、 inference_delay 、
+   prev_action_chunk 。此时还没有上一轮轨迹。
+
+2. 拿到 actions 后，下发下标 0 到 5 。左右臂同一下标一起执行。这 32 帧先留着。
+3. 下发满 6 帧后发下一帧。这一帧写三个字段：
+   ◦ use_rtc 设为 true 。
+   ◦ inference_delay 填这一轮开头还要继续执行的帧数。取整数 1、2、3 或 4。桌面主从用
+     4。写成 5 或 6 会返回 rtc_delay_exceeds_training 。6 是每轮下发的帧数，不是这个
+     字段。
+   ◦ prev_action_chunk 用上一轮的 actions 改出来。结构相同：左右臂都要有
+      position 、 rotation_rpy 、 gripper ，至少 2 帧。
+
+4. 新的 actions 再从下标 0 取 6 帧下发，然后重复第 3 步。每次 prev_action_chunk 都来
+   自刚刚拿到的那一份 actions 。
+prev_action_chunk 这样改。上一轮左夹爪如果是：
+
+
+
+
+  代码块
+  1   [0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, ...]
+  2      0   1     2     3       4   5     6     7
+
+
+
+
+前 6 帧已经下发，对应 0.10 到 0.15 。放进下一次请求时保留第 0 帧，再接上下标 6 之后的帧：
+
+  代码块
+  1   [0.10, 0.16, 0.17, ...]
+
+
+
+
+服务丢掉收到的第 0 帧，所以 0.10 必须留在数组里。钉在新预测开头的是 0.16 往后这些还没执
+行的帧。 position 和 rotation_rpy 按同一个下标切。rtc_mode、num_flow_steps 可选，
+不写时服务端按 training_time 处理。成功响应仍然只有 embodiment 和 actions 。
+下面把第 1 节的第一帧和第 3 步的下一帧连在一起。图像和状态换成这一时刻的实测。
+
+  代码块
+  1   import os
+  2   from pathlib import Path
+  3   
+  4   import msgpack
+  5   import msgpack_numpy
+  6   import websockets.sync.client
+  7   
+  8   msgpack_numpy.patch()
+  9   
+ 10   EXECUTED = 6    # 每一轮下发给机器人的帧数
+ 11   DELAY = 4       # inference_delay，只能是 1、2、3、4
+ 12   
+ 13   
+ 14   def jpeg_bytes(path: str) -> bytes:
+ 15       return Path(path).read_bytes()      #   直接发 JPEG 字节；也可以改成 Base64 字符串
+ 16   
+ 17   
+ 18   def observe(instruction: str) -> dict:
+ 19       return {
+ 20          "embodiment": "teletwin_desktop/gripper-g",
+ 21          "normalization": "provided",
+ 22          "instruction": instruction,
+ 23          "observation": {
+ 24                "images": {
+ 25                      "front": jpeg_bytes("front.jpg"),
+ 26                      "left_wrist": jpeg_bytes("left_wrist.jpg"),
+ 27                      "right_wrist": jpeg_bytes("right_wrist.jpg"),
+ 28                },
+ 29                "state": {
+ 30                      "left_ee": {
+ 31                            "position": [0.3003, 0.0232, 0.3729],
+ 32                            "rotation_rpy": [0.3000, -0.4012, -0.0879],
+ 33                            "gripper": 0.104,
+ 34                      },
+ 35                      "right_ee": {
+ 36                            "position": [0.2825, -0.0510, 0.3906],
+ 37                            "rotation_rpy": [0.0270, -0.5094, -0.3716],
+ 38                            "gripper": 0.119,
+ 39                      },
+ 40                },
+41             },
+42        }
+43   
+44   
+45   def shift_chunk(actions: dict, executed: int = EXECUTED) -> dict:
+46        #   保留第 0 帧，接上还没下发的帧（下标 executed 往后）。
+47        chunk = {}
+48        for arm, block in actions.items():
+49             chunk[arm] = {
+50                   key: [frames[0], *frames[executed:]]
+51                   for key, frames in block.items()
+52             }
+53        return chunk
+54   
+55   
+56   def ask(ws, payload: dict) -> dict:
+57        ws.send(msgpack.packb(payload))
+58        response = msgpack.unpackb(ws.recv())
+59        if isinstance(response, dict) and "error" in response:
+60             err = response["error"]
+61             raise RuntimeError(f"{err['code']}: {err['message']}")
+62        return response
+63   
+64   
+65   with websockets.sync.client.connect(
+66        "wss://maas-api.x2robot.com/v1/vla/wallx", additional_headers=
+     {"Authorization": "Bearer " + os.environ["WALLX_API_KEY"]}, max_size=None,
+     open_timeout=30
+67   ) as ws:
+68        metadata = msgpack.unpackb(ws.recv())
+69        assert metadata["model"] == "wall-x"
+70        assert metadata["model_version"] == "2610-dualhead-v2"
+71   
+72        #   第 1 步：第一帧没有上一轮轨迹。
+73        first = ask(ws, observe("folding clothes"))
+74        #   第 2 步：下发 first["actions"] 的下标 0 到 5。这里用新的图像和状态继续。
+75   
+76        #   第 3 步：下一帧打开 RTC。
+77        nxt = observe("folding clothes")
+78        nxt["use_rtc"] = True
+79        nxt["inference_delay"] = DELAY
+80        nxt["prev_action_chunk"] = shift_chunk(first["actions"])
+81        second = ask(ws, nxt)
+82        #   第 4 步：下发 second["actions"] 的下标 0 到 5，再用 second["actions"] 重复第
+     3   步。
+83   
+84   print(second["embodiment"])
+ 85   print(second["actions"]["left_ee"]["position"][0])
+
+
+
+
+2. 量子1号 Pro：Quanta_X1_Pro
+  目前量子 1 号的头、升降、底盘动作没有充分测试，建议只用双臂操作（请求里可以带这三项状
+态，用 return_body 关掉对应动作），请求接口与 桌面主从机器 TeleTwin Desktop 一致。请求的信息
+中，本体信息修改为：
+  代码块
+  1   "embodiment": "quanta_x1_pro/gripper-g",
+
+
+
+
+例如
+  代码块
+  1   
+  2   payload = {
+  3       "embodiment": "quanta_x1_pro/gripper-g",
+  4       "normalization": "provided",
+  5       "instruction": "folding clothes",
+  6       "observation": {
+  7             "images": {
+  8                   "front": jpeg_bytes("front.jpg"),
+  9                   "left_wrist": jpeg_bytes("left_wrist.jpg"),
+ 10                   "right_wrist": jpeg_bytes("right_wrist.jpg"),
+ 11             },
+ 12             "state": {
+ 13                   "left_ee": {
+ 14                         "position": [0.2905, 0.0224, 0.3754],
+ 15                         "rotation_rpy": [0.2968, -0.3565, -0.1049],
+ 16                         "gripper": 0.107,
+ 17                   },
+ 18                   "right_ee": {
+ 19                         "position": [0.2825, -0.0510, 0.3906],
+ 20                         "rotation_rpy": [0.0270, -0.5094, -0.3716],
+ 21                         "gripper": 0.119,
+ 22                   },
+ 23             },
+ 24       },
+  25   }
+
+
+
+
+3. YAM 和 AgileX
+YAM 和 AgileX 都是三路相机、左右双臂，入参和上面的桌面主从相同。只需替换公开本体名，并把左
+右夹爪值限制在 [0, 1.0] ：
+
+  代码块
+  1    # YAM
+  2    payload["embodiment"] = "yam"
+  3    
+  4    #   或 AgileX（松灵）
+  5    payload["embodiment"] = "agilex"
+
+
+
+
+两者的响应均包含 actions.left_ee 和 actions.right_ee ， output_source 为
+master ， valid_rows 为 31 ；支持 RTC 和 history。
+
+
+
+
+4. Franka
+Franka 是单右臂本体，只传正面和右腕两路相机。不要传 left_wrist 或 left_ee ，也不要传
+RTC、history：
+
+  代码块
+  1    payload = {
+  2         "embodiment": "franka",
+  3         "instruction": "pick up the red block",
+  4         "observation": {
+  5             "images": {
+  6                "front": jpeg_b64("front.jpg"),
+  7                "right_wrist": jpeg_b64("right_wrist.jpg"),
+        8                    },
+        9                    "state": {
+    10                             "right_ee": {
+    11                                  "position": [0.45, 0.00, 0.30],
+    12                                  "rotation_rpy": [3.14, 0.00, 0.00],
+    13                                  "gripper": 0.0,
+    14                             }
+    15                       },
+    16           },
+    17      }
+
+
+
+
+Franka 响应只包含 actions.right_ee ， output_source 为 follow ， valid_rows 为
+ 32 ，按 15 Hz（约 66.7 毫秒/帧）执行。夹爪约定是 0.0 表示打开、 1.0 表示闭合。
+
+
+
+
+5. 入参和出参
+桌面主从的 zero-shot 只用下表里标成「要传」的字段。头、升降、底盘是 quanta_x1_pro 的可选字
+段，见表下说明。
+
+（1）入参
+字段                                              形状           说明
+ embodiment                                     字符串           quanta_x1_pro 、 quanta_x1_pro/gripper-
+                                                               g 、 quanta_x1_pro/gripper-h 、
+                                                                teletwin_desktop/gripper-g 、
+                                                                teletwin_desktop/gripper-h 
+
+ normalization                                  字符串          固定 provided 
+ use_agent                                      bool         默认不传，使用 裸VLA 模型模式
+ instruction                                    字符串          这一步要做的事
+ observation.images.front                       JPEG         脸部相机，要传
+ observation.images.left_wris                    JPEG         左腕相机，要传
+t   
+ observation.images.right_wri                 JPEG         右腕相机，要传
+st   
+ state.left_ee.position       3                           左臂末端 [x, y, z] ，米，要传
+ state.left_ee.rotation_rpy   3                           左臂 [roll, pitch, yaw] ，弧度，要传
+ state.left_ee.gripper        1                           左夹爪开合量，要传
+ state.right_ee.position      3                           右臂末端 [x, y, z] ，米，要传
+ state.right_ee.rotation_rpy  3                           右臂 [roll, pitch, yaw] ，弧度，要传
+ state.right_ee.gripper       1                           右夹爪开合量，要传
+
+
+左右臂的位置和姿态都是本体坐标系里的绝对量。G 夹爪范围 [0, 1.526]，H 夹爪范围 [0, 4.6]。可选字
+段（量子 1 号 Pro）：state.head_pose，形状 2，[yaw, pitch]，弧度；state.lift，形状 1，升降高度，
+米；state.car_pose，形状 3，底盘速度 [vx, vy, wz]（是速度，不是位姿）；顶层 return_body，例如
+{"car_pose": false, "head_pose": false, "lift": false}，写成 false 的部位服务端不返回动作。
+
+（2）出参
+双臂必有的字段见下表。请求带了头、升降、底盘状态且没有被 return_body 关掉时，actions 里还
+会有 head_pose [32, 2]、lift [32]、velocity_decomposed_odom [32, 3]（底盘速度 [vx, vy, wz]）。
+底盘字段名对照：请求 state.car_pose 是速度；client 附带的 extra_state.car_pose 是相对起点的位
+姿 [x, y, yaw]，服务端不读；响应里底盘动作叫 velocity_decomposed_odom；return_body 里用
+car_pose 开关底盘。 actions 里每一项 32 帧，下标相同是同一帧。
+
+字段                                            形状            说明
+ embodiment                                   字符串           原样回显请求里的名字
+ actions.left_ee.position                      [32, 3]      左臂未来位置，米
+ actions.left_ee.rotation_rpy                  [32, 3]      左臂未来姿态，弧度
+ actions.left_ee.gripper                       [32]         左夹爪
+ actions.right_ee.position                     [32, 3]      右臂未来位置，米
+ actions.right_ee.rotation_rpy      [32, 3]       右臂未来姿态，弧度
+ actions.right_ee.gripper           [32]          右夹爪
+
+
+
+6. 常见错误原因
+ code              什么时候出现
+ unknown_embodimen  名字不是 quanta_x1_pro 、 quanta_x1_pro/gripper-g 、
+t                  quanta_x1_pro/gripper-h、teletwin_desktop/gripper-g、
+                    teletwin_desktop/gripper-h 之一。大写的 gripper-G 也会失败
+ missing_field     空 instruction ，缺一路相机，或缺一只手臂的 position 、
+                     rotation_rpy 、 gripper 
+
+ image_decode_faile 图像不是合法的 JPEG（字节或 Base64 字符串）
+d
+
+ mixed_schema      同时写了 embodiment 和 norm_key ，或同时写了 observation 和 views 
+ normalization_conf  provided 又带了 normalizer ，或手臂状态写成了 rotation_6d 
+lict 
+
+
+
+
+7.常见效果不正常排查
+（1）坐标系朝向不一致
+常见表现 模型要求向前，机器人却向侧面移动。位置变化方向正确，但手腕绕错轴或转反。
+怎么检查 分别确认源坐标系和 API 坐标系中 +X 、`+Y`、`+Z` 指向哪里，再核对旋转顺序、正方
+向和单位。Public API 的 position 使用米，`rotation_rpy` 使用弧度，顺序为 [roll,
+pitch, yaw] ，对应 Rz(yaw) · Ry(pitch) · Rx(roll) 。例如，`yaw=+π/2` 会把参考
+系的 +X 转向 +Y 。
+转换时，将位置和姿态一起变换到目标坐标系。姿态可先转成旋转矩阵或四元数，完成坐标变换后再
+转回 API 要求的 RPY。验证时可以分开做单轴平移和单轴旋转，逐一比对实际方向。
+（2）坐标原点不一致
+常见表现 运动方向和轨迹形状基本正确，但抓取点总是偏高、偏低或偏向同一侧。
+怎么检查 确认 SDK 上报的位姿以哪个点为原点，例如单臂基座、整机底座、桌面或相机。双臂尤其
+要确认 API 需要的是左右臂各自的基座坐标，还是统一的机台坐标。两臂在各自基座下即使读出相同
+的 XYZ，也可能处于完全不同的物理位置。
+用已知的安装外参把位姿转换到 API 要求的参考系。可以选两个已知位置核对，确认原点偏移和轴朝
+向都正确。单帧起始位姿只适合定义相对运动，不能代替基座标定。
+（3）夹爪开合量程或方向不一致
+常见表现 夹爪几乎不动、总是开到头或夹到底，或者该闭合时反而张开。
+怎么检查 对照硬件 SDK 和所选 embodiment ，分别确认夹爪的单位、全开值、全闭值，以及数值
+增大时的运动方向。硬件可能上报开口宽度，例如 0.08 m 。API 侧可能使用归一化值。即使两种本
+体都用 0–1 ，端点含义也可能相反，例如 YAM 的 0 表示闭合，Franka 的 0 表示张开。
+接入时用全开、全闭、中间开度三个点验证。上传反馈时做硬件值到 API 值的转换，下发动作时做逆
+转换。如果响应里出现 grip_check.status = "clipped" ，说明至少一个有效动作的夹爪值
+被限幅，可以据此复查量程映射。
+（4）末端点定义不一致
+常见表现 手腕保持同一姿态时，夹爪与目标之间有固定偏差。手腕一转，偏差的方向也跟着转。
+怎么检查 确认 API、SDK 和机器人控制器各自使用的末端点。法兰盘中心是工具的安装参考点，
+TCP 是实际控制的工具点，例如夹爪两指之间的抓取中心。不同夹爪、指尖或延长杆会改变 TCP 的位
+置，有时也会改变它的朝向。
+应用完整的法兰到 TCP 固定变换。例如，TCP 沿法兰局部 +Z 偏移 100 mm ，手腕转动后，这段偏
+移在基座坐标里也会跟着转。可以在两个不同的手腕姿态下核对同一个物理目标。如果偏差随手腕旋
+转，优先检查 TCP 定义。如果偏差始终沿机台的同一方向，优先检查参考原点。
+联调时建议按“反馈 → API → 下发”走一遍。 同一个 TCP 在转换前后应对应同一个物理点，同一个
+夹爪值应还原到同一个开度。先在仿真或禁用执行的情况下核对，再用低速小幅的单轴动作验证实机
+方向。
+
+二、Client端 WebSocket 通信协议
+4. 桌面主从机器：TeleTwin Desktop
+（1）同步
+同步 client 是 DesktopClient 。PC 异步 DesktopPCAsyncClient 的报文与下面这份相同。
+发送数据格式
+  代码块
+1    {
+2        //   任务 async_params.embodiment，原样放进请求
+3        "embodiment": "teletwin_desktop/gripper-g",
+4        //   只有配置了才出现。client 只允许 "provided"（别名 "catalog" 会先改成 provided）
+5        "normalization": "provided",
+6        //   任务 instruction，已从字符串数组收成一个字符串
+7        "instruction": "pick up the cup",
+8        "observation": {
+9         "images": {
+10            "front": "<JPEG bytes>",         内部 camera_front，脸部相机
+                                              //
+11            "left_wrist": "<JPEG bytes>", // 内部 camera_left
+12            "right_wrist": "<JPEG bytes>" // 内部 camera_right。某一路是 null 时该键不
+     出现
+13        },
+14        "state": {
+15            // 由 follow1_pos 的 7 个数拆出。位置米，旋转弧度
+16            // rotation_rpy = [roll, pitch, yaw]，旋转矩阵 Rz(yaw)·Ry(pitch)·Rx(roll)
+17            "left_ee": {
+18              "position": [0.42, 0.18, 0.31],
+19              "rotation_rpy": [0.01, 1.55, 0.02],
+20              "gripper": 0.04
+21            },
+22            "right_ee": {
+23              "position": [0.41, -0.19, 0.30],
+24              "rotation_rpy": [-0.02, 1.57, 0.01],
+25              "gripper": 0.03
+26            }
+27        },
+28        //   没有映射进 state 的内部字段。服务端当前推理不读这里
+29        "extra_state": {
+30            //   六轴臂：6 个关节 + 末尾夹爪，共 7 维。七轴臂是 8 维
+31            "follow1_joints": [0.1, -0.4, 0.2, 1.2, 0.0, 0.3],    //   去掉末尾夹爪，(N,)
+32            "follow2_joints": [0.1, 0.4, 0.2, 1.2, 0.0, 0.3],
+33            "follow1_joints_cur": [0.2, 0.1, 0.0, 0.4, 0.0, 0.1, 0.05],    //   关节力矩
+     +   夹爪力矩
+34            "follow2_joints_cur": [0.2, 0.1, 0.0, 0.4, 0.0, 0.1, 0.04],
+35            "follow1_joints_dev": [0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0],         // (N,)
+     只有手臂速度，末位是夹爪占位 0
+36            "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+37            "follow1_end_effort_force": [0.1, -0.2, 1.4],    // 末端力，local，(3,)
+38            "follow1_end_effort_torque": [0.0, 0.01, 0.0],   // 末端力矩，local，(3,)
+39            "follow2_end_effort_force": [0.0, 0.1, 1.2],
+40            "follow2_end_effort_torque": [0.0, 0.0, 0.0]
+41        }
+42       }
+43   }
+接收数据格式
+Desktop 的状态里没有头、升降、底盘，响应里也就没有这三项。
+  代码块
+  1   {
+  2      "embodiment": "teletwin_desktop/gripper-g",   //   原样回显请求
+  3      "actions": {
+  4        "left_ee": {
+  5           "position": [                    //   实际形状 [32, 3]，这里只写前 2 帧
+  6              [0.421, 0.181, 0.309],
+  7              [0.422, 0.182, 0.308]
+  8           ],
+  9           "rotation_rpy": [                //   实际形状 [32, 3]，[roll, pitch, yaw]
+ 10              [0.011, 1.549, 0.021],
+ 11              [0.012, 1.548, 0.022]
+ 12           ],
+ 13           "gripper": [0.041, 0.042]        //   实际形状 [32]
+ 14        },
+ 15        "right_ee": {
+ 16           "position": [
+ 17              [0.411, -0.191, 0.301],
+ 18              [0.412, -0.190, 0.302]
+ 19           ],
+ 20           "rotation_rpy": [
+ 21              [-0.019, 1.569, 0.011],
+ 22              [-0.018, 1.568, 0.012]
+ 23           ],
+ 24           "gripper": [0.031, 0.032]
+ 25        }
+ 26      }
+ 27   }
+
+
+
+同一下标是同一帧。 actions.left_ee.gripper[5] 和
+actions.left_ee.position[5] 一起执行。
+
+（2）RTC
+RTC client 是 DesktopRTCAsyncClient 。下面是已经有上一拍动作时的一帧。第一拍没有
+ use_rtc 这一组，其余与同步相同。follow1_joints 在 RTC 里保留末尾夹爪（Desktop 同步版和
+EX001 都不带夹爪，这是 client 实现差异）。
+发送数据格式
+代码块{
+1
+2    "embodiment": "teletwin_desktop/gripper-g",
+3    "normalization": "provided",
+4    "instruction": "pick up the cup",
+5    "observation": {
+6       "images": {
+7          "front": "<JPEG bytes>",
+8          "left_wrist": "<JPEG bytes>",
+9          "right_wrist": "<JPEG bytes>"
+10      },
+11      "state": {
+12         "left_ee": {
+13            "position": [0.42, 0.18, 0.31],
+14            "rotation_rpy": [0.01, 1.55, 0.02],
+15            "gripper": 0.04
+16         },
+17         "right_ee": {
+18            "position": [0.41, -0.19, 0.30],
+19            "rotation_rpy": [-0.02, 1.57, 0.01],
+20            "gripper": 0.03
+21         }
+22      },
+23      "extra_state": {
+24         // RTC   保留末尾夹爪，比同步多 1 维
+25         "follow1_joints": [0.1, -0.4, 0.2, 1.2, 0.0, 0.3, 0.04],
+26         "follow2_joints": [0.1, 0.4, 0.2, 1.2, 0.0, 0.3, 0.03],
+27         "follow1_joints_cur": [0.2, 0.1, 0.0, 0.4, 0.0, 0.1, 0.05],
+28         "follow2_joints_cur": [0.2, 0.1, 0.0, 0.4, 0.0, 0.1, 0.04],
+29         "follow1_joints_dev": [0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0],
+30         "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+31         "follow1_end_effort_force": [0.1, -0.2, 1.4],
+32         "follow1_end_effort_torque": [0.0, 0.01, 0.0],
+33         "follow2_end_effort_force": [0.0, 0.1, 1.2],
+34         "follow2_end_effort_torque": [0.0, 0.0, 0.0]
+35      }
+36   },
+37   //   仅上一拍还有可用前缀时出现。服务端 inference_delay 只接受 1、2、3、4
+38   "rtc_mode": "training_time",
+39   "use_rtc": true,
+40   "inference_delay": 4,
+41   "num_flow_steps": 10,
+42   "prev_action_chunk": {
+43      "left_ee": {
+44         "position": [[0.420, 0.180, 0.310], [0.421, 0.181, 0.309]],
+45         "rotation_rpy": [[0.010, 1.550, 0.020], [0.011, 1.549, 0.021]],
+46         "gripper": [0.040, 0.041]
+47      },
+ 48         "right_ee": {
+ 49             "position": [[0.410, -0.190, 0.300], [0.411, -0.191, 0.301]],
+ 50             "rotation_rpy": [[-0.020, 1.570, 0.010], [-0.019, 1.569, 0.011]],
+ 51             "gripper": [0.030, 0.031]
+ 52         }
+ 53       }
+ 54   }
+
+
+
+
+接收数据格式
+  代码块
+  1   {
+  2       "embodiment": "teletwin_desktop/gripper-g",
+  3       "actions": {
+  4         "left_ee": {
+  5             "position": [[0.421, 0.181, 0.309], [0.422, 0.182, 0.308]],
+  6             "rotation_rpy": [[0.011, 1.549, 0.021], [0.012, 1.548, 0.022]],
+  7             "gripper": [0.041, 0.042]
+  8         },
+  9         "right_ee": {
+ 10             "position": [[0.411, -0.191, 0.301], [0.412, -0.190, 0.302]],
+ 11             "rotation_rpy": [[-0.019, 1.569, 0.011], [-0.018, 1.568, 0.012]],
+ 12             "gripper": [0.031, 0.032]
+ 13         }
+ 14       }
+ 15       // "rtc": {"enabled": true, "effective_delay": 4, "trained_max_delay": 4}
+ 16   }
+
+
+
+inference_delay        大于 4 时，服务端回 rtc_delay_exceeds_training ，没有
+actions    。
+5. 量子1号 Pro：Quanta_X1_Pro（x86）
+状态里写了头、升降、底盘速度，服务端按轮式 quanta_x1_pro 推理。
+observation.state.car_pose 是速度 [vx, vy, wz] ，不是位姿。
+
+（1）同步
+同步 client 是 EX001Client 。PC 异步 EX001PCAsyncClient 的公开字段与下面相同。
+发送数据格式
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "normalization": "provided",
+  4      "instruction": "fold the towel",
+  5      "observation": {
+  6        "images": {
+  7           "front": "<JPEG bytes>",
+  8           "left_wrist": "<JPEG bytes>",
+  9           "right_wrist": "<JPEG bytes>"
+ 10        },
+ 11        "state": {
+ 12           "left_ee": {
+ 13              "position": [0.35, 0.20, 0.90],
+ 14              "rotation_rpy": [0.02, 1.20, -0.01],
+ 15              "gripper": 0.02
+ 16           },
+ 17           "right_ee": {
+ 18              "position": [0.36, -0.21, 0.91],
+ 19              "rotation_rpy": [0.01, 1.22, 0.00],
+ 20              "gripper": 0.02
+ 21           },
+ 22           "head_pose": [0.10, -0.20],                  ，弧度
+                                             // [yaw, pitch]
+ 23           "lift": 0.45,                  //升降高度，米
+ 24           "car_pose": [0.05, 0.00, 0.01] // 速度 [vx, vy, wz]。第一帧是 [0, 0, 0]
+ 25        },
+ 26        "extra_state": {
+ 27           "follow1_joints": [0.2, -0.5, 0.1, 1.4, 0.0, 0.2],   //   纯手臂，不含夹爪
+ 28           "follow2_joints": [0.2, 0.5, 0.1, 1.4, 0.0, 0.2],
+ 29           "follow1_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 30           "follow2_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 31           "follow1_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],    //   末位夹爪占
+      位 0
+ 32           "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+ 33           //   这是相对起点的位姿 [x, y, yaw]，和上面的速度 car_pose 不是同一个量
+ 34           "car_pose": [0.12, -0.03, 0.08]
+ 35        }
+ 36      }
+ 37   }
+
+
+
+
+接收数据格式
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "actions": {
+  4         "left_ee": {
+  5           "position": [[0.351, 0.201, 0.901], [0.352, 0.202, 0.900]],
+  6           "rotation_rpy": [[0.021, 1.201, -0.009], [0.022, 1.200, -0.008]],
+  7           "gripper": [0.021, 0.022]
+  8         },
+  9         "right_ee": {
+  10          "position": [[0.361, -0.211, 0.911], [0.362, -0.210, 0.910]],
+  11          "rotation_rpy": [[0.011, 1.221, 0.001], [0.012, 1.220, 0.002]],
+  12          "gripper": [0.021, 0.022]
+  13        },
+  14        "head_pose": [[0.10, -0.20], [0.11, -0.19]],                //实际 [32, 2]
+  15      "lift": [0.45, 0.451],                                       // 实际 [32]
+  16      "velocity_decomposed_odom": [[0.05, 0.00, 0.01], [0.05, 0.00, 0.02]] // 实
+       际 [32, 3]，速度
+  17     }
+  18   }
+
+
+
+
+（2）RTC
+RTC client 是 EX001AsyncClient 。第一拍没有 use_rtc 。 prev_action_chunk 只有左右
+臂。
+发送数据格式
+  代码块
+  1    {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "normalization": "provided",
+  4      "instruction": "fold the towel",
+  5      "observation": {
+  6         "images": {
+  7           "front": "<JPEG bytes>",
+  8           "left_wrist": "<JPEG bytes>",
+  9           "right_wrist": "<JPEG bytes>"
+  10        },
+  11        "state": {
+  12          "left_ee": {
+  13              "position": [0.35, 0.20, 0.90],
+  14              "rotation_rpy": [0.02, 1.20, -0.01],
+  15              "gripper": 0.02
+  16          },
+  17          "right_ee": {
+  18              "position": [0.36, -0.21, 0.91],
+ 19              "rotation_rpy": [0.01, 1.22, 0.00],
+ 20              "gripper": 0.02
+ 21            },
+ 22            "head_pose": [0.10, -0.20],
+ 23            "lift": 0.45,
+ 24            "car_pose": [0.05, 0.00, 0.01]
+ 25        },
+ 26        "extra_state": {
+ 27            "follow1_joints": [0.2, -0.5, 0.1, 1.4, 0.0, 0.2],
+ 28            "follow2_joints": [0.2, 0.5, 0.1, 1.4, 0.0, 0.2],
+ 29            "follow1_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 30            "follow2_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 31            "follow1_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+ 32            "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+ 33            "car_pose": [0.12, -0.03, 0.08]
+ 34        }
+ 35      },
+ 36      "rtc_mode": "training_time",
+ 37      "use_rtc": true,
+ 38      "inference_delay": 4,
+ 39      "num_flow_steps": 10,
+ 40      "prev_action_chunk": {
+ 41        "left_ee": {
+ 42            "position": [[0.350, 0.200, 0.900], [0.351, 0.201, 0.901]],
+ 43            "rotation_rpy": [[0.020, 1.200, -0.010], [0.021, 1.201, -0.009]],
+ 44            "gripper": [0.020, 0.021]
+ 45        },
+ 46        "right_ee": {
+ 47            "position": [[0.360, -0.210, 0.910], [0.361, -0.211, 0.911]],
+ 48            "rotation_rpy": [[0.010, 1.220, 0.000], [0.011, 1.221, 0.001]],
+ 49            "gripper": [0.020, 0.021]
+ 50        }
+ 51      }
+ 52   }
+
+
+
+
+接收数据格式
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "actions": {
+  4        "left_ee": {
+  5            "position": [[0.351, 0.201, 0.901], [0.352, 0.202, 0.900]],
+  6            "rotation_rpy": [[0.021, 1.201, -0.009], [0.022, 1.200, -0.008]],
+  7           "gripper": [0.021, 0.022]
+  8        },
+  9        "right_ee": {
+ 10           "position": [[0.361, -0.211, 0.911], [0.362, -0.210, 0.910]],
+ 11           "rotation_rpy": [[0.011, 1.221, 0.001], [0.012, 1.220, 0.002]],
+ 12           "gripper": [0.021, 0.022]
+ 13        },
+ 14        "head_pose": [[0.10, -0.20], [0.11, -0.19]],
+ 15        "lift": [0.45, 0.451],
+ 16        "velocity_decomposed_odom": [[0.05, 0.00, 0.01], [0.05, 0.00, 0.02]]
+ 17      }
+ 18      // "rtc": {"enabled": true, "effective_delay": 4, "trained_max_delay": 4}
+ 19   }
+
+
+
+
+6. 量子1号 Pro：Quanta_X1_Pro（Orin）
+三路图来自共享内存 NV12，公开键名仍是 front 、 left_wrist 、 right_wrist ，内容是
+JPEG 字节（image_wire_format=base64 时为 Base64 字符串）。
+（1）同步
+同步、PC 异步的字段和 EX001 x86 同步相同。图像来自 xrcam_head_left_eye 、
+xrcam_left_wrist 、 xrcam_right_wrist 。
+
+发送数据格式
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "normalization": "provided",
+  4      "instruction": "fold the towel",
+  5      "observation": {
+  6        "images": {
+  7           "front": "<JPEG bytes>",        // xrcam_head_left_eye
+  8           "left_wrist": "<JPEG bytes>",   // xrcam_left_wrist
+  9           "right_wrist": "<JPEG bytes>"   // xrcam_right_wrist
+ 10        },
+ 11        "state": {
+ 12           "left_ee": {
+ 13              "position": [0.35, 0.20, 0.90],
+ 14              "rotation_rpy": [0.02, 1.20, -0.01],
+ 15              "gripper": 0.02
+ 16           },
+ 17           "right_ee": {
+ 18              "position": [0.36, -0.21, 0.91],
+ 19              "rotation_rpy": [0.01, 1.22, 0.00],
+ 20              "gripper": 0.02
+ 21           },
+ 22           "head_pose": [0.10, -0.20],
+ 23           "lift": 0.45,
+ 24           "car_pose": [0.05, 0.00, 0.01]
+ 25        },
+ 26        "extra_state": {
+ 27           "follow1_joints": [0.2, -0.5, 0.1, 1.4, 0.0, 0.2],
+ 28           "follow2_joints": [0.2, 0.5, 0.1, 1.4, 0.0, 0.2],
+ 29           "follow1_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 30           "follow2_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+ 31           "follow1_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+ 32           "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+ 33           "car_pose": [0.12, -0.03, 0.08]
+ 34        }
+ 35      }
+ 36   }
+
+
+
+
+接收数据格式
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "actions": {
+  4        "left_ee": {
+  5           "position": [[0.351, 0.201, 0.901], [0.352, 0.202, 0.900]],
+  6           "rotation_rpy": [[0.021, 1.201, -0.009], [0.022, 1.200, -0.008]],
+  7           "gripper": [0.021, 0.022]
+  8        },
+  9        "right_ee": {
+ 10           "position": [[0.361, -0.211, 0.911], [0.362, -0.210, 0.910]],
+ 11           "rotation_rpy": [[0.011, 1.221, 0.001], [0.012, 1.220, 0.002]],
+ 12           "gripper": [0.021, 0.022]
+ 13        },
+ 14        "head_pose": [[0.10, -0.20], [0.11, -0.19]],
+ 15        "lift": [0.45, 0.451],
+ 16        "velocity_decomposed_odom": [[0.05, 0.00, 0.01], [0.05, 0.00, 0.02]]
+ 17      }
+ 18   }
+（2）RTC
+Orin RTC 使用 EX001OrinClientRTC 。比 x86 RTC 多 image_encoding 和
+ image_pipeline 。observation.images 是 JPEG 字节。
+
+发送数据格式
+  代码块
+  1    {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "normalization": "provided",
+  4      "instruction": "fold the towel",
+  5      "observation": {
+  6         "images": {
+  7            "front": "<JPEG bytes>",
+  8            "left_wrist": "<JPEG bytes>",
+  9            "right_wrist": "<JPEG bytes>"
+  10        },
+  11        "state": {
+  12           "left_ee": {
+  13              "position": [0.35, 0.20, 0.90],
+  14              "rotation_rpy": [0.02, 1.20, -0.01],
+  15              "gripper": 0.02
+  16           },
+  17           "right_ee": {
+  18              "position": [0.36, -0.21, 0.91],
+  19              "rotation_rpy": [0.01, 1.22, 0.00],
+  20              "gripper": 0.02
+  21           },
+  22           "head_pose": [0.10, -0.20],
+  23           "lift": 0.45,
+  24           "car_pose": [0.05, 0.00, 0.01]
+  25        },
+  26        "extra_state": {
+  27           "follow1_joints": [0.2, -0.5, 0.1, 1.4, 0.0, 0.2],
+  28           "follow2_joints": [0.2, 0.5, 0.1, 1.4, 0.0, 0.2],
+  29           "follow1_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+  30           "follow2_joints_cur": [0.1, 0.0, 0.2, 0.3, 0.0, 0.1, 0.01],
+  31           "follow1_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  32           "follow2_joints_dev": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  33           "car_pose": [0.12, -0.03, 0.08]
+  34        }
+  35     },
+  36     "image_encoding": "jpeg",
+  37     "image_pipeline": {
+ 38        "resize": "cuda",
+ 39        "encode": "jpeg",
+ 40        "wire": "raw"     默认 image_wire_format=jpeg，images 是 JPEG 字节；
+                             //
+      image_wire_format=base64 时这里是 "base64"
+ 41      },
+ 42      "rtc_mode": "training_time",
+ 43      "use_rtc": true,
+ 44      "inference_delay": 4,
+ 45      "num_flow_steps": 10,
+ 46      "prev_action_chunk": {
+ 47        "left_ee": {
+ 48            "position": [[0.350, 0.200, 0.900], [0.351, 0.201, 0.901]],
+ 49            "rotation_rpy": [[0.020, 1.200, -0.010], [0.021, 1.201, -0.009]],
+ 50            "gripper": [0.020, 0.021]
+ 51        },
+ 52        "right_ee": {
+ 53            "position": [[0.360, -0.210, 0.910], [0.361, -0.211, 0.911]],
+ 54            "rotation_rpy": [[0.010, 1.220, 0.000], [0.011, 1.221, 0.001]],
+ 55            "gripper": [0.020, 0.021]
+ 56        }
+ 57      }
+ 58   }
+
+
+
+
+接收数据格式
+回包和 EX001 x86 RTC 相同。 image_encoding 只出现在请求里。
+  代码块
+  1   {
+  2      "embodiment": "quanta_x1_pro/gripper-g",
+  3      "actions": {
+  4        "left_ee": {
+  5            "position": [[0.351, 0.201, 0.901], [0.352, 0.202, 0.900]],
+  6            "rotation_rpy": [[0.021, 1.201, -0.009], [0.022, 1.200, -0.008]],
+  7            "gripper": [0.021, 0.022]
+  8        },
+  9        "right_ee": {
+ 10            "position": [[0.361, -0.211, 0.911], [0.362, -0.210, 0.910]],
+ 11            "rotation_rpy": [[0.011, 1.221, 0.001], [0.012, 1.220, 0.002]],
+ 12            "gripper": [0.021, 0.022]
+ 13        },
+ 14        "head_pose": [[0.10, -0.20], [0.11, -0.19]],
+ 15        "lift": [0.45, 0.451],
+ 16        "velocity_decomposed_odom": [[0.05, 0.00, 0.01], [0.05, 0.00, 0.02]]
+ 17    }
+ 18    // "rtc": {"enabled": true, "effective_delay": 4, "trained_max_delay": 4}
+ 19   }
+
+
+
+
+三、Client端启动推理配置参数
+这些字段交给推理任务，用来选 client、连服务、决定插值。它们本身不是每一拍的观测。会写进
+WebSocket 请求的只有：instruction、embodiment、normalization、return_body、
+use_history、session_id，以及 RTC 运行时算出来的 use_rtc / inference_delay /
+ num_flow_steps 等。
+
+ model_name 、 check_point 只做记录，不进请求，也不决定连哪台服务。权重在
+ model_address 那个进程里。
+
+1. 推理参数
+（1）任务级字段
+
+
+
+
+（2）infer_params ：时序
+不写时使用默认值（下表默认值按 public_v2，命令里带 --embodiment 时自动启用）。也可以写成驼
+峰 inferParams 。整段如果是字符串，client 会先 json.loads 。
+（3）async_params ：协议和链路
+algorithm     的取值：
+
+
+
+
+2. 具体示例
+三份都是 public_v2 。夹爪后缀按实机改成 gripper-g 或 gripper-h 。
+（1）示例 1：TeleTwin Desktop 同步模式
+对应第一节 1.（1）的发送和接收。 observation.state 只有左右臂。
+  代码块
+  1   {
+  2      "model_address": "wss://maas-api.x2robot.com/v1/vla/wallx",
+  3      "model_name": "desktop_pick",
+  4      "robot_type": "desktop",
+  5      "robot_mode": "end_pose",
+  6      "instruction": "pick up the cup",
+  7      "infer_type": "sync",
+  8      "infer_params": {
+  9        "action_horizon": 32,
+ 10        "control_dt": 0.005,
+ 11        "interpolate_multiplier": 7,
+ 12        "async_params": {
+ 13           "api_schema": "public_v2",
+ 14           "api_key": "<API_KEY>",
+ 15           "embodiment": "teletwin_desktop/gripper-g",
+ 16           "normalization": "provided",
+ 17           "algorithm": "sync"
+ 18        }
+ 19      }
+ 20   }
+
+
+
+
+（2）示例 2：Quanta_X1_Pro（x86）RTC模式
+对应第一节 2.（2）。 max_inference_delay 写成 4 ，与服务端 trained_max_delay 对
+齐。稳态帧会带 use_rtc 和 prev_action_chunk 。
+  代码块
+  1   {
+  2      "model_address": "wss://maas-api.x2robot.com/v1/vla/wallx",
+  3      "model_name": "ex001_fold",
+  4      "robot_type": "ex001",
+  5      "robot_mode": "end_pose",
+  6      "instruction": "fold the towel",
+  7      "infer_type": "async",
+  8      "infer_params": {
+  9        "action_horizon": 32,
+ 10        "control_dt": 0.005,
+ 11        "interpolate_multiplier": 8,
+ 12        "async_params": {
+ 13           "api_schema": "public_v2",
+ 14           "api_key": "<API_KEY>",
+ 15           "embodiment": "quanta_x1_pro/gripper-g",
+ 16           "normalization": "provided",
+ 17           "algorithm": "training_time_rtc",
+ 18           "execute_horizon": 6,
+ 19           "delay_queue_size": 10,
+ 20           "initial_delay_estimate": 4,
+ 21           "max_inference_delay": 4,
+ 22           "num_flow_steps": 10,
+ 23           "rtc_cap_enable": false
+ 24        }
+ 25      }
+ 26   }
+
+
+
+
+（3）示例 3：Quanta_X1_Pro（Orin）RTC模式
+报文对应第一节 3.（2）。机器是 Orin 时，同一份 robot_type: "ex001" 会选
+EX001OrinClientRTC 。这里额外关掉响应里的头、升降、底盘，并写上 Orin 相机参数。请求的
+observation.state 里这三项仍然在。
+   代码块
+   1 {
+   2    "model_address": "wss://maas-api.x2robot.com/v1/vla/wallx",
+   3    "model_name": "ex001_orin_fold",
+   4    "robot_type": "ex001",
+   5    "robot_mode": "end_pose",
+   6    "instruction": "fold the towel",
+   7    "infer_type": "async",
+   8    "infer_params": {
+   9        "action_horizon": 32,
+  10        "control_dt": 0.005,
+  11        "interpolate_multiplier": 8,
+  12        "async_params": {
+  13         "api_schema": "public_v2",
+  14         "api_key": "<API_KEY>",
+  15         "embodiment": "quanta_x1_pro/gripper-g",
+  16         "normalization": "provided",
+  17         "algorithm": "training_time_rtc",
+  18         "execute_horizon": 6,
+  19         "delay_queue_size": 10,
+  20         "initial_delay_estimate": 4,
+  21         "max_inference_delay": 4,
+  22         "num_flow_steps": 10,
+  23         "camera_resize_width": 480,
+  24         "camera_jpeg_quality": 85,
+  25         "camera_max_skew_ms": 30,
+  26         "camera_snapshot_timeout_s": 0.2,
+  27         "return_body": {
+  28             "car_pose": false,
+  29             "head_pose": false,
+  30             "lift": false
+  31         }
+  32        }
+  33    }
+  34   }
+
+
+
+
+四、在Client 启动推理
+1. 修改 client 版本（两种机型通用）
+desktop与ex001机型相同，desktop/ex001_client（desktop/ex001-client_robot_client-1）
+当前 API 推理、bus2610 对应客户端最新版本为：v00.13.15，client ≧ 13.15 即可。
+修改方法：
+1. 可以打开浏览器（推荐使用最新版 Chrome），输入机器 IP:9000 进入容器（只输入 IP 则进入
+   Webui）
+    用户名：admin，密码：xsquarerobot
+2. 单击 local 进入portainer 内：
+
+
+
+
+3. 点击左侧 stack 找到 desktop_client/ex001_client ，单击进入
+也有第二种搜索方法，直接去找容器
+是 v00.13.11 或更高版本即可继续（Orin 机器不要用 v00.13.09 / v00.13.10，这两个 arm64 镜像的相
+机不可用）
+推理参数见本文第三章「Client端启动推理配置参数」： Wallx API + 推理教程
+2. TeleTwin Desktop 推理
+进入容器
+这里有两种进入容器的方法：
+1. 网页进入终端，照前文找到 client 容器
+
+
+
+
+connect即可进入终端
+2. 自己的电脑 ssh 连接机器进入容器
+ssh xr@ip，密码请咨询相关人士获取（没有密码也没关系，网页进入容器也是一模一样的）
+通过 如下命令 进入容器
+  代码块
+  1   docker exec -it desktop_client-robot_client-1 bash
+
+
+
+
+注意，某些机器容器名称可能为 desktop-robot_client-1，需要到网页上确认容器名称
+脚本发起推理
+当前 desktop 机型使用的脚本为：
+  代码块
+  1   /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_desktop.sh
+紧接着即可发起推理，以下为示例
+同步模式
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_desktop.sh \
+  2      --attach \
+  3      --model-address Address（需要替换） \
+  4      --infer-type sync \
+  5      --instruction "put the spoon into the bowl" \
+  6      --embodiment teletwin_desktop/gripper-g \
+  7      --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":7,"async_para
+      ms":{"algorithm":"sync","api_key":"<API_KEY>"}}' \
+  8      --home-on-stop
+
+
+
+Ctrl + C 停止之后，机器会自动回零（这是因为加了“--home-on-stop”）
+这里如果多摁了 Ctrl + C 或者其他情况机器未回零，可以参考附录回零命令
+
+如果使用 agent 功能，则使用如下请求：
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_desktop.sh \
+  2      --attach \
+  3      --model-address Address（需要替换） \
+  4      --infer-type sync \
+  5      --instruction "put the spoon into the bowl" \
+  6      --embodiment teletwin_desktop/gripper-g \
+  7      --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":7,"async_para
+      ms":{"use_agent":true,"algorithm":"sync","api_key":"<API_KEY>"}}' \
+  8      --home-on-stop
+
+
+
+
+RTC 推理模式
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_desktop.sh \
+  2      --attach \
+  3      --model-address Address （需要替换） \
+  4      --infer-type async \
+  5      --instruction "put the spoon into the bowl" \
+  6      --embodiment teletwin_desktop/gripper-g \
+  7      --camera-resize-width 448 \
+  8      --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":8,"async_para
+      ms":{"algorithm":"training_time_rtc","api_key":"<API_KEY>"}}' \
+  9      --home-on-stop
+
+
+
+
+分析推理
+这里提供一种方式为：容器的日志协助Debug
+依旧是容器内，单击即可
+Desktop 常用命令
+1. 机械臂控制器使能（一般用不到）
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 service call /realtime_controller_manager/hardware_enabled \
+  4       protocol/srv/HardwareEnabled "{enabled: true}"
+
+
+
+2. Desktop 手动回零（mode 11 → 1）
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 service call /realtime_controller_manager/switch_controller_mode \
+  4       protocol/srv/SwitchControllerMode "{mode: 11}"
+  5       
+  6   ros2 service call /realtime_controller_manager/switch_controller_mode \
+  7       protocol/srv/SwitchControllerMode "{mode: 1}"
+
+
+
+
+3. Quanta_X1_Pro 推理
+这里脚本对应的机器型号是：quanta_x1_pro/gripper-g（EX001 G夹爪）
+脚本推理
+同步
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_ex001.sh \
+  2      --attach \
+  3      --model-address Address（需要替换） \
+  4      --infer-type sync \
+  5      --instruction "put the spoon into the bowl" \
+  6      --embodiment quanta_x1_pro/gripper-g \
+  7      --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":7,"async_para
+      ms":{"algorithm":"sync","api_key":"<API_KEY>"}}' \
+  8      --home-on-stop
+
+
+
+
+Training time RTC 推理模式
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_ex001.sh \
+  2      --attach \
+  3      --model-address Address （需要替换） \
+  4      --infer-type async \
+  5      --instruction "put the spoon into the bowl" \
+  6      --embodiment quanta_x1_pro/gripper-g \
+  7      --camera-resize-width 448 \
+  8      --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":8,"async_para
+      ms":{"algorithm":"training_time_rtc","api_key":"<API_KEY>"}}' \
+  9      --home-on-stop
+
+
+
+
+参数含义
+两套都有的参数（命令里带 --embodiment 时自动启用 public_v2，并补齐 api_schema、
+image_wire_format=jpeg、use_history=true 和 RTC 默认值，不需要手写）
+
+
+
+
+只在异步里有的参数
+异步里没写、但会用默认值的参数
+•                                ：默认 16，是 M 的上限。
+    hil_max_interpolate_multiplier
+
+• fallback_to_sync_on_max_interpolate ：默认 true，即 M 到上限后允许降级为同步。
+• sync_fallback_horizon ：默认 16，即降级为同步后每段只执行 16 步。
+• auto_jpeg_quality_by_latency ：没写 camera_jpeg_quality 时默认开启。网络快
+  时用 JPEG 质量 85，慢时用 75。
+• interpolation_mode ：默认 linear。只有 linear 模式下自适应 RTC 才会生效。
+同步模式的行为
+每次请求一段 32 步动作，执行完之后再请求下一段，中间会停顿一个推理耗时。没有 RTC 的重叠衔
+接，也没有自适应调速。
+只动双臂的脚本推理（带 return_body ）
+同步
+    代码块
+    1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_ex001.sh \
+    2      --attach \
+    3      --model-address Address（需要替换） \
+    4      --infer-type sync \
+    5      --instruction "put the spoon into the bowl" \
+    6      --embodiment quanta_x1_pro/gripper-g \
+    7      --return-body '{"car_pose":false,"head_pose":false,"lift":false}' \
+    8      --infer-params
+        '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":7,"async_para
+        ms":{"algorithm":"sync","api_key":"<API_KEY>"}}' \
+    9      --home-on-stop
+
+
+
+Training time rtc
+  代码块
+  1   bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_ex001.sh \
+  2       --attach \
+  3       --model-address Address （需要替换） \
+  4       --infer-type async \
+  5       --instruction "put the spoon into the bowl" \
+  6       --embodiment quanta_x1_pro/gripper-g \
+  7       --camera-resize-width 448 \
+  8       --return-body '{"car_pose":false,"head_pose":false,"lift":false}' \
+  9       --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":8,"async_para
+      ms":{"algorithm":"training_time_rtc","api_key":"<API_KEY>"}}' \
+ 10       --home-on-stop
+
+
+
+return_body的意思是让服务端不返回底盘（ car_pose ）、头部（ head_pose ）和升降
+（ lift ）的动作。服务端不返回，client 就不会驱动这三部分，它们保持推理开始时的位置。这样
+只有双臂和夹爪在动。
+附录一：Quanta_X1_Pro 常用命令
+进入 client 容器里执行即可
+1. 硬件使能（一般用不到）
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 service call /realtime_controller_manager/hardware_enabled \
+  4       protocol/srv/HardwareEnabled "{enabled: true}"
+
+
+
+2. Quanta_X1_Pro 仅双臂回零（mode 9 → 1）
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 service call /realtime_controller_manager/switch_controller_mode \
+  4       protocol/srv/SwitchControllerMode "{mode: 9}"
+  5       
+  6   ros2 service call /realtime_controller_manager/switch_controller_mode \
+  7       protocol/srv/SwitchControllerMode "{mode: 1}"
+
+
+
+3. 调整升降腰高度
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   #   使能绝对位置控制器
+  4   ros2 control switch_controllers \
+  5       --deactivate lift_relative_movej_controller lift_joint_trajectory_controller
+      \
+  6       --activate lift_absolute_movej_controller \
+  7       --best-effort
+  8       
+  9   #   再发送目标位置（这里示例 0.40m ）
+ 10   ros2 topic pub --once /lift_position_controller/commands \
+ 11       std_msgs/msg/Float64MultiArray "{data: [0.40]}"
+
+
+
+查看当前升降腰高度
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 topic echo --once /lift/joint_states
+
+
+
+4. 头部回零（建议不要动头部）
+  代码块
+  1   source /opt/xr/bot/setup.bash
+  2   
+  3   ros2 service call /hal/head/pan_tilt_control \
+  4       protocol/srv/HeadPanTiltControl \
+  5       "{yaw_position: 0.0, yaw_velocity: 0.24, pitch_position: 0.24,
+      pitch_velocity: 0.24}"
+
+
+
+5. 底盘移动
+ 👾 ！！！注意机器连接电源线/网线，并且注意安全
+  代码块
+  1   source /opt/xr/setup.bash
+  2   
+  3   ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args \
+  4       -r cmd_vel:=/chassis/cmd_vel \
+  5   -p speed:=0.05 -p turn:=0.15
+
+
+
+
+停车要主动按 k 。
+只在收到按键时发送速度，松开方向键不会发送零速度。结束时先按 k ，确认底盘停稳，再按
+Ctrl+C 退出。
+
+
+
+
+附录二：更新client版本
+单独更新client的步骤如下：
+
+
+
+
+把下面的版本替换成 v00.13.11以上
+然后更新一下启动命令
+启动命令如下：
+ 代码块
+ 1   'bash' '-i' '-c' 'source /opt/xr/bot/setup.bash && ros2 launch x2robot_infer
+     infer_with_dispatcher.launch.py'
+配置好后
+
+点击
+Deploy the container
+
+4. 两个终端手动录制
+相关文档： 量子一号Pro 推理录制与三路相机
+路径：/home/xr/bagfiles/bags_local/<包名>.tar
+1. 终端 A 进入录制容器并开始录制（把 spoon 换成任务短名；保留终端 A，停止时要用同一个
+$bag）：
+   代码块
+   1   docker exec -it ex001-recorder-1 bash
+
+
+
+
+   代码块
+   1   source /opt/xr/bot/setup.bash
+   2   
+   3   bag="spoon_$(date +%Y%m%d_%H%M%S)"
+  4   echo "$bag"
+  5   
+  6   ros2 service call /bag_recorder/recorder_act protocol/srv/RecorderAct \
+  7       "{act: 1, bag_name: '$bag', bag_process_mode: 1}"
+
+
+
+2. 终端 B 启动推理：看到终端 A 返回 res=True 后，照常运行原推理命令（不加 --record），结束时按
+Ctrl+C 并等脚本退出。
+3. 终端 A 停止录制并封包：
+  代码块
+  1   ros2 service call /bag_recorder/recorder_act protocol/srv/RecorderAct \
+  2       "{act: 3, bag_name: '$bag', bag_process_mode: 1}"
+
+
+
+• act: 1 开始，act: 3 停止；bag_process_mode: 1 只存本地，改成 0 会自动上传。
+• 开始和停止由同一人操作。机器人静止约 30 秒 recorder 会取消录制，建议模型初始化完成、准备
+  动作时再开录。
+
+
+
+
+五、使用示例
+本节用“把勺子放进碗里”串联前四节的接口与配置：第二节的 client 发送实时观测，第一节的 API
+返回双臂动作，client 再按第三、四节的参数执行，并采集下一轮观测。示例使用 Desktop、G 夹爪和
+同步推理。
+client 负责观测采集与动作执行，API 负责动作预测；下面用一个 harness 中间层演示如何读取、处理
+和转发这两类接口的数据。
+1. 搭建 harness 系统
+本例的连接关系为“机器人 client ↔ harness ↔ WALLX API”。client 的 model_address 指向
+harness；harness 使用第一节的 API 地址和 key 连接模型服务。两侧消息均沿用前文的二进制
+MessagePack 协议。
+下面采用与第一节一致的同步 WebSocket 接口，按“接收观测—请求动作—返回 client”的顺序运
+行。将本节公共代码、六个函数和末尾的串联代码按顺序保存为同一个 harness_example.py 文件。
+使用 Python 3.10 或更新版本，安装依赖：
+  代码块
+  1 python3 -m pip install "websockets>=15,<18" "msgpack>=1,<2" "msgpack-
+      numpy>=0.4.8,<0.5" "numpy>=1.26,<3"
+
+
+
+公共代码用于读取连接信息，并对 client 观测和 API 动作做 MessagePack / NumPy 编解码：
+  代码块
+  1   import copy
+  2   import os
+  3   
+  4   import msgpack
+  5   import msgpack_numpy
+  6   import numpy as np
+  7   from websockets.sync.client import connect
+  8   from websockets.sync.server import serve
+  9   from websockets.exceptions import ConnectionClosed
+ 10   
+ 11   API_URL = os.environ.get("WALLX_ENDPOINT", "wss://maas-
+      api.x2robot.com/v1/vla/wallx")
+ 12   API_KEY = os.environ.get("WALLX_API_KEY", "")
+ 13   TIMEOUT = 60
+ 14   MAX_SIZE = 64 * 1024 * 1024
+ 15   
+ 16   
+ 17   def unpack(frame):
+ 18       if not isinstance(frame, bytes):
+ 19          raise ValueError("expected binary MessagePack frame")
+ 20       return msgpack.unpackb(frame, raw=False, object_hook=msgpack_numpy.decode)
+ 21   
+ 22   
+ 23   def pack(value):
+ 24       return msgpack.packb(value, use_bin_type=True,
+      default=msgpack_numpy.encode)
+
+
+
+
+2. 从机器端 client 获取 obs
+对应第二节的 client 发送格式。client 连接后，把当前三路相机和双臂状态发来；本步骤解码并保留
+完整请求。图像位于 observation.images，左右臂的 position、rotation_rpy、gripper 位于
+observation.state。
+  代码块
+  1   def receive_observation(client_ws):
+  2       request = unpack(client_ws.recv())
+  3       if not isinstance(request, dict):
+   4           raise ValueError("request must be an object")
+   5      # observation.images 含 front、left_wrist、right_wrist 三路图像。
+   6      # observation.state 含 left_ee、right_ee 两臂的当前状态。
+   7      return request # 保留完整请求，供下一步使用。
+
+
+
+这里读取的是 client 已采集的实时观测。下一步继续使用同一份请求中的本体、任务指令和观测字
+段。
+3. 对obs 进行处理
+对应第一节的 API 入参要求。本例沿用 client 的“put the spoon into the bowl”指令，检查非空字
+符串及 normalization=provided，并保留当前观测。需要分阶段执行任务时，可在这一步将
+instruction 改成当前子目标。
+   代码块
+   1   def process_observation(request):
+   2      payload = copy.deepcopy(request)
+   3      if any(k in payload for k in ("use_rtc", "prev_action_chunk",
+       "inference_delay")):
+   4           raise ValueError("this example uses sync inference without RTC")
+   5      if payload.get("normalization") != "provided":
+   6           raise ValueError("normalization must be provided")
+   7      instruction = payload.get("instruction")
+   8      if not isinstance(instruction, str) or not instruction.strip():
+   9           raise ValueError("instruction must be a non-empty string")
+  10      payload["instruction"] = instruction.strip()
+  11      # 如需选择子目标，可在这里更新 instruction；本例沿用 client 的任务指令。
+  12      # observation 的实时图像、绝对位置、RPY 和夹爪数值均保留。
+  13      return payload
+
+
+
+处理后仍是完整 payload：embodiment + normalization + instruction + observation。位置和姿态
+保持前文规定的绝对量、米和弧度。
+4. 往 API 发送 obs
+对应第一节的 WebSocket 调用方式。完成 API 连接并先读取 metadata 后，将上一步的完整 payload
+编码为二进制 MessagePack 发送；三路图像原样转发 client 提供的 JPEG（默认是 JPEG 字节，API
+也接受 Base64）。连接与握手代码见末尾的串联示例。
+   代码块
+   1   def send_observation(api_ws, payload):
+   2      #   完整 payload 包含 embodiment、normalization、instruction、observation。
+   3      api_ws.send(pack(payload))
+
+
+
+
+5. 获得API 的预测轨迹
+对应第一节的 API 出参。发送一次请求后读取一次响应；正常响应中的 actions.left_ee / right_ee 各
+含 32 帧位置、RPY 和夹爪值。例如左臂第 0 帧位置为 reply["actions"]["left_ee"]["position"][0]。首
+轮预热的接收等待设为 60 秒。
+   代码块
+   1   def receive_prediction(api_ws):
+   2      reply = unpack(api_ws.recv(timeout=TIMEOUT))
+   3      if not isinstance(reply, dict):
+   4          raise ValueError("API reply must be an object")
+   5      # 正常回复的 actions 中包含 left_ee 和 right_ee 两臂轨迹。
+   6      # 错误回复：reply["error"]，交给后续步骤原样返回。
+   7      return reply
+
+
+
+
+6. 对预测轨迹进行处理
+按第一节的动作维度和夹爪范围校验模型结果：每臂 position、rotation_rpy 为 [32, 3]，gripper 为
+[32]。本例用校验演示后处理，通过后保留完整轨迹；API 错误回复原样传递，校验失败则结束本次转
+发会话。
+   代码块
+   1   def process_prediction(reply, expected_embodiment):
+   2      if "error" in reply:
+   3          return reply
+   4      if reply.get("embodiment") != expected_embodiment:
+   5          raise ValueError("embodiment mismatch")
+   6      gripper_max = {
+   7          "quanta_x1_pro": 1.526,
+   8          "quanta_x1_pro/gripper-g": 1.526,
+   9          "quanta_x1_pro/gripper-h": 4.6,
+  10          "teletwin_desktop/gripper-g": 1.526,
+  11          "teletwin_desktop/gripper-h": 4.6,
+  12      }[expected_embodiment]
+  13      for arm in ("left_ee", "right_ee"):
+  14          block = reply["actions"][arm]
+  15          for key, shape in (("position", (32, 3)), ("rotation_rpy", (32, 3)),
+       ("gripper", (32,))):
+  16              value = np.asarray(block[key], dtype=float)
+  17              if value.shape != shape or not np.isfinite(value).all():
+  18                  raise ValueError(f"invalid actions: {arm}.{key}")
+ 19                  if key == "gripper" and ((value < 0).any() or (value >
+      gripper_max).any()):
+ 20                       raise ValueError(f"gripper out of range: {arm}")
+ 21       return reply     #   保留完整 32 帧、双臂对应关系及其他响应字段。
+
+7. 下发预测轨迹到 机器端 client
+对应第二节的 client 接收格式。将上一步的完整回复重新编码并返回原 client 连接；client 按第三、
+四节配置解析、插值和执行动作，随后发来新的观测。此处保留左右臂相同下标的对应关系，返回全
+部 32 帧。
+  代码块
+  1   def return_prediction(client_ws, reply):
+  2       client_ws.send(pack(reply))
+  3       #   下一轮观测仍由 client 采集，并通过同一连接发来。
+
+8. 启动与接入示例
+把六步串成一个持续运行的调用循环：先连接 API 并把 metadata 转给 client，再处理每一轮实时观测
+和动作。机器人任务指令由下面的第四节启动命令传入。
+  代码块
+  1   def handle_client(client_ws):
+  2       headers = {"Authorization": f"Bearer {API_KEY}"} if API_KEY else None
+  3       try:
+  4            with connect(
+  5                  API_URL, additional_headers=headers, proxy=None,
+  6                  open_timeout=30, close_timeout=2, max_size=MAX_SIZE,
+  7                  ping_interval=None, compression=None,
+  8            ) as api_ws:
+  9                  #   先读取第一节规定的 metadata，再把握手回复转给 client。
+ 10                  metadata_frame = api_ws.recv(timeout=TIMEOUT)
+ 11                  metadata = unpack(metadata_frame)
+ 12                  if not isinstance(metadata, dict) or "error" in metadata:
+ 13                       raise ValueError("invalid API handshake")
+ 14                  client_ws.send(metadata_frame)
+ 15   
+ 16                  while True:
+ 17                       request = receive_observation(client_ws)            # 1.
+      client   观测
+ 18                       payload = process_observation(request)                  # 2.   准备
+      请求
+ 19                    send_observation(api_ws, payload)                        # 3.   调
+      用 API
+ 20                    prediction = receive_prediction(api_ws)                  # 4.   获取
+      动作
+ 21                    reply = process_prediction(prediction, payload["embodiment"])
+      # 5.   校验
+ 22                    return_prediction(client_ws, reply)                      # 6.   返
+      回 client
+ 23                    print("error returned" if "error" in reply else "chunk
+      returned", flush=True)
+ 24       except ConnectionClosed:
+ 25            pass
+ 26       except Exception as exc:
+ 27            print(f"Example failed: {type(exc).__name__}; stop client inference.",
+      flush=True)
+ 28            client_ws.close(code=1011, reason="Invalid data or API failure")
+ 29   
+ 30   
+ 31   if __name__ == "__main__":
+ 32       host = os.environ.get("HARNESS_HOST", "0.0.0.0")
+ 33       port = int(os.environ.get("HARNESS_PORT", "8001"))
+ 34       try:
+ 35            with serve(handle_client, host, port, max_size=MAX_SIZE,
+ 36                      ping_interval=None, compression=None) as server:
+ 37                print(f"Harness listening on {host}:{port}", flush=True)
+ 38                server.serve_forever()
+ 39       except KeyboardInterrupt:
+ 40            print("Example exited; confirm client inference is stopped.")
+
+
+
+1. 在自己的电脑上进入 harness_example.py 所在目录，执行以下命令。执行 read 后输入分配的 API
+key 并按回车，输入内容不回显；看到 Harness listening on 0.0.0.0:8001 表示服务已监听。
+  代码块
+  1   export WALLX_ENDPOINT="wss://maas-api.x2robot.com/v1/vla/wallx"
+  2   export HARNESS_HOST="0.0.0.0"
+  3   export HARNESS_PORT="8001"
+  4   read -r -s WALLX_API_KEY
+  5   export WALLX_API_KEY
+  6   python3 harness_example.py
+
+
+
+2. 按第四节进入机器人 client 容器。假设上述电脑 IP 为 192.168.1.20，使用以下 Desktop 同步命令；
+请替换成机器人可访问的实际电脑 IP。API key 由中间层连接 API 时使用，这条 client 命令不配置云
+端 api_key。
+  代码块
+  1 bash /opt/xr/bot/x2robot_client/share/x2robot_client/scripts/start_desktop.sh \
+  2    --attach \
+  3    --model-address ws://192.168.1.20:8001 \
+  4    --infer-type sync \
+  5    --instruction "put the spoon into the bowl" \
+  6    --embodiment teletwin_desktop/gripper-g \
+  7    --infer-params
+      '{"action_horizon":32,"control_dt":0.005,"interpolate_multiplier":7,"async_para
+      ms":{"api_schema":"public_v2","normalization":"provided","algorithm":"sync"}}'
+      \
+  8    --home-on-stop
+
+
+
+这条命令沿用第四节的执行参数，并显式设置 public_v2 和 provided。“put the spoon into the
+bowl”随 client 观测进入 API 请求，API 返回动作后交回同一 client 执行；之后持续获取新观测并重
+复调用。chunk returned 表示一轮动作已返回，任务是否完成需结合实际行为判断。停止与回零按第
+四节操作，先结束 client 推理，再退出示例程序。
+
