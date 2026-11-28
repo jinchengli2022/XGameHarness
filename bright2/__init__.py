@@ -1,1 +1,3 @@
-"""BRIGHT2 task-layer extensions; importing this package does not contact hardware."""
+"""BRIGHT2 package and workspace root; no robot initialization."""
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent

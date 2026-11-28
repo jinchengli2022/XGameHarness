@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "task": "dice_13",
+  "executable": false,
+  "sop": "SOP.md",
+  "required_capabilities": [
+    "motion.plan_linear",
+    "table.estimate",
+    "dice.select_white",
+    "dice.read_top_face",
+    "cup.plan_grasp",
+    "cup.grasp",
+    "cup.upright",
+    "cup.cover_die",
+    "cup.shake_on_table",
+    "cup.reveal",
+    "cup.place",
+    "grasp.verify",
+    "roll.verify",
+    "game.commit_roll",
+    "game.decide",
+    "speech.announce",
+    "task.recover",
+    "robot.state",
+    "observation.capture",
+    "perception.locate_object",
+    "frames.transform"
+  ],
+  "note": "Requirements only; unavailable checks block dependent steps. No automatic execution."
+}

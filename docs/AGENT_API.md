@@ -1,6 +1,6 @@
 # Agent 原子能力接口
 
-统一入口是主机仓库根目录的 `bash tools/agent.sh`，也可运行 `python3 -m bright2.agent`。发现能力不依赖 ROS、Docker、API Key 或机器人。机器可读的唯一清单是 `bright2/agent/catalog.py`；本文说明组合方式，不把示例当成实机验证。
+统一入口是主机仓库根目录的 `bash tools/agent.sh`，也可运行 `python3 -m bright2.agent`。发现能力不依赖 ROS、Docker、API Key 或机器人。机器可读的唯一清单是 `bright2/capabilities/registry.py`；本文说明组合方式，不把示例当成实机验证。
 
 ## 首次阅读和只读检查
 
@@ -150,12 +150,12 @@ bash tools/agent.sh call perception.locate_object --session "$SID" \
 
 | 文件 | 职责 |
 |---|---|
-| `bright2/agent/catalog.py` | 能力名、输入 schema、可用程度、证据边界；发现唯一来源 |
-| `contracts.py` / `__main__.py` | 严格 JSON、结果格式、CLI 参数与退出码 |
-| `host.py` / `transport.py` | 源码固定的会话打包、Docker/Unix socket RPC、观测编排及 artifact 导出 |
-| `server.py` | 控制器所有权、互斥、请求日志、并发查询和停止 |
-| `engine.py` | 不依赖 ROS 的一次性规划、执行门禁、失效及故障状态机 |
-| `backend.py` | ROS 适配；调用原 keyboard/pose/trajectory/gripper/home 内核 |
+| `bright2/capabilities/registry.py` | 能力名、输入 schema、可用程度、证据边界；发现唯一来源 |
+| `bright2/contracts.py` / `agent/cli.py` | 严格 JSON、结果格式、CLI 参数与退出码 |
+| `agent/client.py` / `execution/rpc.py` | 源码固定的会话打包、Docker/Unix socket RPC、观测编排及 artifact 导出 |
+| `execution/session.py` | 控制器所有权、互斥、请求日志、并发查询和停止 |
+| `execution/dispatcher.py` | 不依赖 ROS 的一次性规划、执行门禁、失效及故障状态机 |
+| `adapters/ex001/context.py` / `capabilities/*.py` | ROS 适配；调用原 keyboard/pose/trajectory/gripper/home 内核 |
 
 会话材料在主机 `.build/agent/sessions/<session_id>/`，容器 `/tmp/bright2-agent-<session_id>/`。会话运行期间不要删除目录或杀进程来“清理”；先走停止/关闭检查。该工具不安装 overlay、不修改厂商源码、不重启服务。
 

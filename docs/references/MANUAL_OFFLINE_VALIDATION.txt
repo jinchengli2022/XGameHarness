@@ -2,7 +2,7 @@ BRIGHT2 manual synchronous mode — offline validation
 Date: 2026-11-27 (Asia/Shanghai)
 Target: xr-msi-ex001-450 /home/xr/workspace/BRIGHT2
 Vendor image: robot_client:ubuntu24.04-v00.13.16_bright
-Vendor fingerprints: config/vendor-source-sha256.json
+Vendor fingerprints: bright2/adapters/wallx/config/vendor-source-sha256.json
 
 Scope:
 - Host project files and an isolated .venv only.
@@ -16,11 +16,11 @@ BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest d
   24 tests passed; 0 skipped.
   Tests run both locally (Python 3.10) and on xr host (Python 3.12).
 
-.venv/bin/python -m bright2.check config/manual-sync.example.json
+.venv/bin/python -m bright2.check bright2/adapters/wallx/config/manual-sync.example.json
   Manual profile valid: predict=32, execute=8, socket=/tmp/bright2-manual/control.sock
   OFFLINE: no API calls, ROS imports, hardware enable or motion.
 
-.venv/bin/python -m bright2.offline --script config/offline-demo.txt --trace .build/offline-demo-trace.json
+.venv/bin/python -m bright2.offline --script bright2/adapters/wallx/config/offline-demo.txt --trace .build/offline-demo-trace.json
   Initial blank instruction rejected; no observation or inference generated.
   3 mock API calls, 3 mock executions, each 8 model steps + state anchor.
   Second instruction reused; fresh observation sample_id for each request.

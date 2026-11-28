@@ -1,3 +1,2 @@
-"""Agent-facing contracts and adapters; importing this package never starts ROS."""
-
-SCHEMA_VERSION = 1
+"""Agent entry package; importing never starts ROS."""
+from bright2.contracts import SCHEMA_VERSION
