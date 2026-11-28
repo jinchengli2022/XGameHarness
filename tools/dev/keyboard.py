@@ -16,7 +16,7 @@ import numpy as np
 from bright2.core.kinematics import ArmKinematics
 from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.frames import rigid
-from bright2.core.motion.reciprocate import base_to_arm
+from bright2.core.motion.geometry import base_to_arm
 from bright2.core.motion.shake import horizontal_geometry
 from bright2.adapters.ex001.gripper import Gripper
 from bright2.adapters.ex001.gripper import TARGETS as GRIPPER_KEYS

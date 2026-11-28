@@ -6,11 +6,11 @@ from bright2.core.calibration import MARKER_POINTS
 from bright2.core.calibration import estimate_marker
 from bright2.core.calibration import model
 from bright2.core.calibration import pose_delta
-from experiments.calibration.inspect import project
-from experiments.calibration.solve import decode
-from experiments.calibration.solve import fit_pair
-from experiments.calibration.solve import safe_path
-from experiments.calibration.solve import robot_mapping_candidate
+from tools.calibration.inspect import project
+from tools.calibration.solve import decode
+from tools.calibration.solve import fit_pair
+from tools.calibration.solve import safe_path
+from tools.calibration.solve import robot_mapping_candidate
 from pathlib import Path
 
 

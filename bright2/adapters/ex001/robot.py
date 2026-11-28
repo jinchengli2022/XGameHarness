@@ -1,8 +1,8 @@
 from collections import deque
 import math
 import time
-from bright2.adapters.wallx.home_entry import require_no_launcher
-from bright2.adapters.wallx.home_entry import load_vendor
+from bright2.adapters.ex001.vendor import require_no_launcher
+from bright2.adapters.ex001.vendor import load_vendor
 from bright2.core.calibration import quaternion_pose
 from bright2.core.motion.trajectory import PLANNER_VELOCITY_SCALE
 from bright2.core.motion.trajectory import PLANNER_ACCELERATION_SCALE

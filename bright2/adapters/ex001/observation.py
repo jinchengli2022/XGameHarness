@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.motion.constants import HOME_BODY
-from bright2.core.motion.reach import prepare_trajectory
+from bright2.core.motion.trajectory import prepare_trajectory
 from bright2.core.motion.constants import TCP_MAX_ORIENTATION_CHANGE_DEG
 from bright2.core.kinematics import ArmKinematics
 from bright2.core.kinematics import InverseKinematicsError

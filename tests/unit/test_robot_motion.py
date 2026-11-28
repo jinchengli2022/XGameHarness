@@ -12,12 +12,11 @@ from bright2.core.kinematics import ArmKinematics
 from bright2.core.kinematics import InverseKinematicsError
 from bright2.core.kinematics import target_link6
 from bright2.core.kinematics import target_tcp_point
-from experiments.aruco_reach import ARM_NAMES
-from experiments.aruco_reach import prepare_trajectory
-from experiments.aruco_reach import make_sequence
-from experiments.aruco_reach import Robot
-from experiments.aruco_reach import check_mode_status
-from experiments.aruco_reach import prepare_home
+from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.trajectory import prepare_trajectory
+from bright2.adapters.ex001.robot import Robot
+from bright2.adapters.ex001.robot import check_mode_status
+from bright2.core.motion.home import prepare_home
 from bright2.core.frames import pose_from_xyzrpy
 
 
@@ -40,7 +39,7 @@ class Point:
         self.time_from_start=types.SimpleNamespace(sec=0,nanosec=0)
 
 
-class ReachTests(unittest.TestCase):
+class RobotMotionTests(unittest.TestCase):
     def test_position_priority_constrains_tool_center_and_caps_rotation(self):
         # A fixed flange with a rotating offset tool: link-origin IK cannot
         # satisfy this request, whereas the TCP point must travel on a circle.
@@ -82,37 +81,36 @@ class ReachTests(unittest.TestCase):
         np.testing.assert_allclose((a@target@tcp)[:3,3],point,atol=1e-12)
         np.testing.assert_allclose((target@tcp)[:3,:3],(current@tcp)[:3,:3],atol=1e-12)
 
-    def test_full_chain_sequence_and_inactive_arm_hold(self):
-        msgs=types.ModuleType('trajectory_msgs.msg');msgs.JointTrajectory=Trajectory;msgs.JointTrajectoryPoint=Point
-        parent=types.ModuleType('trajectory_msgs');parent.msg=msgs
-        models={s:(ArmKinematics(urdf(s),s),np.eye(4)) for s in ('left','right')}
-        start={n:0. for n in ARM_NAMES}
-        targets={s:{n:(.1 if n.endswith('1') else 0.) for n in models[s][0].names} for s in models}
-        class Robot:
-            def plan(self,group,start,goal):
-                t=Trajectory();t.joint_names=list(goal)
-                for seconds,q in ((0,start),(1,goal)):
-                    p=Point();p.positions=[q[n] for n in t.joint_names];p.velocities=[0.]*len(t.joint_names);p.accelerations=[0.]*len(t.joint_names);p.time_from_start.sec=seconds;t.points.append(p)
-                return t
-        with patch.dict(sys.modules,{'trajectory_msgs':parent,'trajectory_msgs.msg':msgs}):
-            seq=make_sequence(Robot(),models,start,targets)
-            self.assertEqual([s['label'] for s in seq],['left_target','left_home','right_target','both_home'])
-            for i in (0,1):
-                for p in seq[i]['trajectory'].points:np.testing.assert_equal(p.positions[6:],[0.]*6)
-            for p in seq[2]['trajectory'].points:np.testing.assert_equal(p.positions[:6],[0.]*6)
-            self.assertTrue(all(seq[-1]['goal'][n]==0 for n in ARM_NAMES))
-            self.assertGreaterEqual(seq[0]['trajectory'].points[-1].time_from_start.sec,2)
-            bad=Robot().plan('left_arm',start,targets['left']);bad.points[-1].positions[0]=4.
-            with self.assertRaises(RuntimeError):prepare_trajectory(bad,start,targets['left'],models)
-            bad=Robot().plan('left_arm',start,targets['left']);bad.points[1].time_from_start.sec=0
-            with self.assertRaises(RuntimeError):prepare_trajectory(bad,start,targets['left'],models)
 
-    def test_failed_planning_stops_sequence(self):
-        class FailedRobot:
-            def plan(self,*args):raise RuntimeError('no collision-free plan')
-        models={s:(ArmKinematics(urdf(s),s),np.eye(4)) for s in ('left','right')}
-        targets={s:{n:0. for n in models[s][0].names} for s in models}
-        with self.assertRaises(RuntimeError):make_sequence(FailedRobot(),models,{n:0. for n in ARM_NAMES},targets)
+
+    def test_prepared_trajectory_holds_inactive_arm_and_rejects_bad_planner_output(self):
+        msgs = types.ModuleType('trajectory_msgs.msg')
+        msgs.JointTrajectory = Trajectory; msgs.JointTrajectoryPoint = Point
+        parent = types.ModuleType('trajectory_msgs'); parent.msg = msgs
+        models = {side: (ArmKinematics(urdf(side), side), np.eye(4)) for side in ('left', 'right')}
+        start = dict.fromkeys(ARM_NAMES, 0.)
+        for side in ('left', 'right'):
+            goal = {n: (.1 if n.endswith('1') else 0.) for n in models[side][0].names}
+            def source():
+                t = Trajectory(); t.joint_names = list(ARM_NAMES)
+                for seconds, state in ((0, start), (1, {**start, **goal})):
+                    point = Point(); point.positions = [state[n] for n in t.joint_names]
+                    point.velocities = [0.] * 12; point.accelerations = [0.] * 12
+                    point.time_from_start.sec = seconds; t.points.append(point)
+                return t
+            with patch.dict(sys.modules, {'trajectory_msgs': parent, 'trajectory_msgs.msg': msgs}):
+                output = prepare_trajectory(source(), start, goal, models)
+                inactive = slice(6, 12) if side == 'left' else slice(0, 6)
+                for point in output.points:
+                    np.testing.assert_equal(point.positions[inactive], [0.] * 6)
+                for field in ('positions', 'velocities', 'accelerations'):
+                    bad = source(); index = 6 if side == 'left' else 0
+                    getattr(bad.points[-1], field)[index] = .1
+                    with self.assertRaisesRegex(RuntimeError, 'inactive arm'):
+                        prepare_trajectory(bad, start, goal, models)
+                bad = source(); bad.points[-1].time_from_start.sec = 0
+                with self.assertRaisesRegex(RuntimeError, 'timing'):
+                    prepare_trajectory(bad, start, goal, models)
 
     def exercise_action(self,success):
         class Future:

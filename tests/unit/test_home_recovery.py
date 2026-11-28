@@ -17,10 +17,10 @@ from scipy.interpolate import BPoly
 from bright2.core.kinematics import ArmKinematics
 from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.motion.home import HOME_ZERO_RECOVERY_RAD, home_planning_start
-from bright2.core.motion.reach import prepare_home
+from bright2.core.motion.home import prepare_home
 from bright2.core.motion.trajectory import retime
 from bright2.adapters.ex001.body import HomeRobot
-from tests.unit.test_aruco_reach import urdf, Point, Trajectory
+from tests.unit.test_robot_motion import urdf, Point, Trajectory
 
 
 class HomeRecoveryTests(unittest.TestCase):

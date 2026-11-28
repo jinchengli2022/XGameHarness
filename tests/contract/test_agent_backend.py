@@ -10,8 +10,8 @@ import numpy as np
 
 from bright2.adapters.ex001.context import RosBackend
 from bright2.contracts import CapabilityError
-from experiments.aruco_reach import ARM_NAMES
-from experiments.aruco_reach import HOME_BODY
+from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.constants import HOME_BODY
 from bright2.adapters.posebridge.settings import DEFAULT_POSEBRIDGE
 from tests.unit.test_posebridge import response
 from tests.unit.test_posebridge import solution

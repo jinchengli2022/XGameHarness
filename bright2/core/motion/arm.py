@@ -7,10 +7,10 @@ from scipy.interpolate import BPoly
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from bright2.core.motion.constants import ARM_NAMES, require_arm
-from bright2.core.motion.reach import prepare_trajectory
+from bright2.core.motion.trajectory import prepare_trajectory
 from bright2.core.motion.constants import TCP_TARGET_TOLERANCE_M
 from bright2.core.motion.constants import TCP_MAX_ORIENTATION_CHANGE_DEG
-from bright2.core.motion.reciprocate import arrays
+from bright2.core.motion.trajectory import arrays
 import bright2.core.motion.shake as wrist_shake
 import bright2.core.motion.orientation as target_orientation
 

@@ -6,12 +6,12 @@ from unittest.mock import patch
 
 import numpy as np
 
-import experiments.keyboard as kb
+import tools.dev.keyboard as kb
 import bright2.core.motion.orientation as orient
 from bright2.core.kinematics import ArmKinematics
-from experiments.aruco_reach import ARM_NAMES
+from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.frames import pose_from_xyzrpy
-from tests.unit.test_aruco_reach import urdf
+from tests.unit.test_robot_motion import urdf
 
 
 class TargetOrientationTests(unittest.TestCase):

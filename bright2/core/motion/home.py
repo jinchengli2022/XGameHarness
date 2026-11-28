@@ -73,3 +73,42 @@ def execute_home(robot, stage, event):
     robot.move_head()
     robot.idle()
     return robot.wait_body(HOME_BODY, {})
+
+
+def prepare_home(robot,solution,xml,diagnostics=None,*,allow_zero_recovery=False):
+    import hashlib
+    import time
+    import xml.etree.ElementTree as ET
+    from bright2.core.kinematics import ArmKinematics
+    from bright2.core.frames import rigid
+    from bright2.core.motion.trajectory import prepare_trajectory
+
+    diagnostics = {} if diagnostics is None else diagnostics
+    deadline=time.monotonic()+5
+    while not robot.messages["joints"] and time.monotonic()<deadline:robot.spin()
+    joints=robot.check_body()
+    names={j.get("name") for j in ET.fromstring(xml).findall("joint")}
+    joints={n:v for n,v in joints.items() if n in names}
+    models={side:(ArmKinematics(xml,side),rigid(solution["pairs"][side]["robot_mapping_candidate"]["T_link6_tcp_assumed"])) for side in ("left","right")}
+    goal={n:0. for n in ARM_NAMES}
+    planning_start=home_planning_start(joints,models,diagnostics,allow_zero_recovery=allow_zero_recovery)
+    for item in diagnostics['recovery']:
+        print(f"零位微小越界恢复：{item['joint']}，反馈={item['measured_rad']:.6f} rad，"
+              f"限位=[{item['lower_rad']:.6f}, {item['upper_rad']:.6f}]，"
+              f"规划器起点={item['boundary_rad']:.6f}；执行轨迹保留真实起点。", flush=True)
+    print("规划：从当前位置双臂回 home，保持头部和升降",flush=True)
+    diagnostics['stage']='native_planning'
+    try:
+        source=robot.plan("dual_arm",planning_start,goal)
+    except Exception as exc:
+        raise RuntimeError(f'home dual_arm planning rejected: {exc}; '
+                           'measured start, projected start and joint-limit recovery are recorded in home.json planning; '
+                           '-26 indicates invalid start in the observed vendor planner; no motion sent') from exc
+    diagnostics['stage']='trajectory_validation'
+    metrics={};trajectory=prepare_trajectory(source,joints,goal,models,diagnostics=metrics,
+                                            home_start_recovery=diagnostics['recovery'])
+    diagnostics['stage']='validated'
+    end=dict(joints);end.update(goal)
+    sequence=[{"label":"both_home","start":joints,"goal":end,"trajectory":trajectory,"motion":metrics,
+               "home_start_recovery":diagnostics['recovery']}]
+    return sequence,None,{"task":"home_only","robot_model_sha256":hashlib.sha256(xml.encode()).hexdigest()}

@@ -15,7 +15,7 @@ from bright2.core.kinematics import ArmKinematics
 from bright2.core.frames import pose_from_xyzrpy
 from bright2.adapters.ex001 import gripper as grip, held_shake
 from tests.contract import robot_fixture as c1
-from tests.unit.test_aruco_reach import urdf
+from tests.unit.test_robot_motion import urdf
 
 
 class ArmContractTests(unittest.TestCase):

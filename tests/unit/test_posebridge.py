@@ -13,21 +13,18 @@ import numpy as np
 from bright2.core.frames import pose_from_xyzrpy
 from bright2.adapters.posebridge.validation import convert_object
 from bright2.adapters.posebridge.validation import validate_result
-from experiments.calibration.pose_preview import ReadOnlyRobot
-from experiments.calibration.pose_preview import check_stationary
-from experiments.calibration.pose_preview import check_age
-from experiments.calibration.pose_preview import match_capture
-from experiments.calibration.pose_preview import ARM_NAMES
-from experiments.calibration.pose_preview import HOME_BODY
+from bright2.adapters.posebridge.preview import ReadOnlyRobot
+from bright2.adapters.posebridge.preview import check_stationary
+from bright2.adapters.posebridge.preview import check_age
+from bright2.adapters.posebridge.preview import match_capture
+from bright2.adapters.posebridge.preview import ARM_NAMES
+from bright2.adapters.posebridge.preview import HOME_BODY
 from bright2.adapters.posebridge.settings import DEFAULT_POSEBRIDGE
 from bright2.adapters.posebridge.settings import validate_posebridge
 from bright2.adapters.posebridge.settings import load_posebridge_settings
 from bright2.adapters.posebridge.client import request_pose
 from bright2.adapters.posebridge.client import main
-from bright2.adapters.wallx.settings import load_settings
-from bright2.adapters.wallx.settings import native_config
-import bright2.adapters.wallx.run_robot as run_robot
-import experiments.calibration.pose_preview as worker
+import bright2.adapters.posebridge.preview as worker
 
 
 def response():
@@ -96,21 +93,9 @@ class PoseBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "config.json"
             path.write_text(json.dumps({"api_key": "SECRET", "posebridge": {"arm": "right"}}))
-            settings = load_settings(path)
-            self.assertEqual(settings["posebridge"]["arm"], "right")
-            self.assertNotIn("posebridge", native_config(settings)["async_params"])
-            uploaded = []
-            def run(command, **kwargs):
-                if "input" in kwargs:
-                    uploaded.append(json.loads(kwargs["input"]))
-                    return SimpleNamespace(stdout=b"/tmp/bright2-settings-test.json\n", returncode=0)
-                return SimpleNamespace(stdout=b"", returncode=0)
-            child = SimpleNamespace(wait=lambda: 0)
-            with patch.object(run_robot.subprocess, "run", side_effect=run), \
-                 patch.object(run_robot.subprocess, "Popen", return_value=child):
-                run_robot.launch("container", settings, dry_run=True)
-            self.assertNotIn("posebridge", uploaded[0])
-            self.assertEqual(uploaded[0]["api_key"], "")
+            settings = load_posebridge_settings(path)
+            self.assertEqual(settings['arm'], 'right')
+            self.assertNotIn('SECRET', json.dumps(settings))
 
     def test_client_subprocess_failure_timeout_and_strict_json(self):
         with tempfile.TemporaryDirectory() as d:
@@ -151,7 +136,7 @@ class PoseBridgeTests(unittest.TestCase):
             q = dict(initial); q[name] += .02
             with self.assertRaises(RuntimeError):
                 check_stationary(q, initial)
-        with patch("experiments.calibration.pose_preview.time.monotonic", return_value=20):
+        with patch("bright2.adapters.posebridge.preview.time.monotonic", return_value=20):
             with self.assertRaises(RuntimeError):
                 check_age({"camera_received_monotonic": 1}, DEFAULT_POSEBRIDGE)
 

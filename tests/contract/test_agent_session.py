@@ -130,9 +130,9 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(self.engine.closed)
         self.assertEqual(self.backend.executions, 0)
 
-    def test_placeholder_is_side_effect_free(self):
+    def test_removed_capability_is_side_effect_free(self):
         result = self.engine.dispatch(request('cup.upright', {'observation_id': 'x'}, execute=True))
-        self.assertEqual(result['status'], 'not_implemented')
+        self.assertEqual(result['status'], 'rejected')
         self.assertEqual(self.backend.executions, 0)
         self.assertEqual(self.backend.stops, 0)
 

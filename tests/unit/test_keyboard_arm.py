@@ -11,14 +11,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-import experiments.keyboard as kb
+import tools.dev.keyboard as kb
 from bright2.core.kinematics import ArmKinematics
-from experiments.aruco_reach import ARM_NAMES
-from experiments.aruco_reach import HOME_BODY
+from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.constants import HOME_BODY
 from bright2.core.frames import pose_from_xyzrpy
-from tests.unit.test_aruco_reach import Point
-from tests.unit.test_aruco_reach import Trajectory
-from tests.unit.test_aruco_reach import urdf
+from tests.unit.test_robot_motion import Point
+from tests.unit.test_robot_motion import Trajectory
+from tests.unit.test_robot_motion import urdf
 
 
 class KeyboardArmTests(unittest.TestCase):

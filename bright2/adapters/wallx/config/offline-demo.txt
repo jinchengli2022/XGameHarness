@@ -1,6 +1,0 @@
-
-pick up the dice
-
-/new
-roll the dice
-/quit

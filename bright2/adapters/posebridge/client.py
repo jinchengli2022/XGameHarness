@@ -15,7 +15,7 @@ import threading
 from bright2.adapters.posebridge.settings import DEFAULT_POSEBRIDGE
 from bright2.adapters.posebridge.settings import validate_posebridge
 from bright2.adapters.posebridge.settings import load_posebridge_settings
-from bright2.adapters.wallx.settings import DEFAULT_PATH
+from bright2.adapters.posebridge.settings import DEFAULT_PATH
 
 CONTAINER = "ex001_client-robot_client-1"
 
@@ -87,7 +87,6 @@ def run_preview(settings, output):
             if not re.fullmatch(r"/tmp/bright2-object-[A-Za-z0-9]+", remote):
                 raise RuntimeError("unexpected worker directory")
             docker("cp", str(ROOT / "bright2"), CONTAINER + ":" + remote + "/bright2")
-            docker("cp", str(ROOT / "experiments"), CONTAINER + ":" + remote + "/experiments")
             docker("cp", str(ROOT / "calibration/head-camera-pairs-20261127.json"),
                    CONTAINER + ":" + remote + "/solution.json")
             # Only this non-secret subsection crosses into the temporary worker.
@@ -95,7 +94,7 @@ def run_preview(settings, output):
             docker("cp", str(output / "settings.json"), CONTAINER + ":" + remote + "/settings.json")
             shell = ('source /opt/xr/setup.bash; export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; '
                      'exec flock -n -E 75 /tmp/bright2-aruco-reach.lock '
-                     'python3 -u -m experiments.calibration.pose_preview --work "$1"')
+                     'python3 -u -m bright2.adapters.posebridge.preview --work "$1"')
             child = subprocess.Popen(["docker", "exec", CONTAINER, "bash", "-c", shell,
                                       "bright2-object", remote], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True)

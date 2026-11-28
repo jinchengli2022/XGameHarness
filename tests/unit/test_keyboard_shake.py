@@ -1,5 +1,4 @@
 from bright2.core.motion import shake as ws
-from experiments.shake import wrist_shake as wrist_cli
 import math
 from contextlib import nullcontext
 import sys
@@ -11,12 +10,12 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 import bright2.adapters.ex001.held_shake as ks
-import experiments.keyboard as kb
+import tools.dev.keyboard as kb
 from bright2.core.kinematics import ArmKinematics
-from experiments.aruco_reach import ARM_NAMES
-from tests.unit.test_aruco_reach import Trajectory
-from tests.unit.test_aruco_reach import Point
-from tests.unit.test_aruco_reach import urdf
+from bright2.core.motion.constants import ARM_NAMES
+from tests.unit.test_robot_motion import Trajectory
+from tests.unit.test_robot_motion import Point
+from tests.unit.test_robot_motion import urdf
 
 
 class KeyboardShakeTests(unittest.TestCase):
@@ -67,19 +66,6 @@ class KeyboardShakeTests(unittest.TestCase):
         for params in ((21., .5, 3), (7., 1.6, 3), (7., .5, 9), (float('nan'), .5, 3), (7., .5, True)):
             with self.assertRaises(ValueError): ws.validate_settings(*params)
 
-    def test_both_cli_defaults_follow_shared_source_including_future_changes(self):
-        def parse(module, extra=()):
-            argv = ['test', '--joint-limits', '/unused', '--output', '/unused']
-            if module is kb: argv += ['--solution', '/unused']
-            with patch.object(sys, 'argv', argv+list(extra)), patch.object(module, 'run', side_effect=lambda a: a):
-                return module.main()
-        for overrides in ({}, {'DEFAULT_AMPLITUDE_DEG': 9., 'DEFAULT_FREQUENCY_HZ': .8, 'DEFAULT_CYCLES': 4}):
-            with patch.multiple(ws, **overrides) if overrides else nullcontext():
-                standalone, keyboard = parse(wrist_cli), parse(kb)
-                for name in ('amplitude_deg', 'frequency_hz', 'cycles', 'max_velocity_rad_s', 'max_acceleration_rad_s2'):
-                    self.assertEqual(getattr(standalone, name), getattr(keyboard, 'shake_'+name))
-                self.assertEqual(keyboard.shake_frequency_hz, ws.DEFAULT_FREQUENCY_HZ)
-        self.assertEqual(parse(kb, ['--shake-max-acceleration-rad-s2', '2']).shake_max_acceleration_rad_s2, 2.)
 
     def test_keyboard_uses_current_shared_planner_and_forwards_explicit_budgets(self):
         sentinel = object(); info = {'motion': {'future_waveform': True}, 'geometry': {}}

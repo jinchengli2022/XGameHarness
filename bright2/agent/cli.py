@@ -18,7 +18,7 @@ from bright2.contracts import result
 
 
 EXIT_CODES = {"succeeded": 0, "observed": 0, "planned": 0, "rejected": 2, "failed": 1,
-              "unknown": 3, "running": 3, "not_implemented": 4}
+              "unknown": 3, "running": 3}
 
 
 class Parser(argparse.ArgumentParser):

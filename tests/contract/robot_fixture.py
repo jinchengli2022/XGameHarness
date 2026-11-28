@@ -18,11 +18,11 @@ from scipy.interpolate import BPoly
 from bright2.adapters.ex001.context import RosBackend
 from bright2.core.frames import pose_from_xyzrpy
 from bright2.core.motion.constants import ARM_NAMES, HOME_BODY
-from bright2.core.motion.reciprocate import arrays
+from bright2.core.motion.trajectory import arrays
 from bright2.execution.dispatcher import Engine
 from bright2.contracts import CapabilityError
 from tests.contract.test_agent_session import request
-from tests.unit.test_aruco_reach import Point, Trajectory
+from tests.unit.test_robot_motion import Point, Trajectory
 
 
 class LinearKin:
@@ -99,4 +99,3 @@ class RobotFixture(unittest.TestCase):
 
     def call(self, name, inputs=None, execute=False):
         return self.engine.dispatch(request(name, inputs, execute=execute))
-

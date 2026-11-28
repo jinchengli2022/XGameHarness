@@ -6,7 +6,7 @@ import signal
 import time
 from pathlib import Path
 from bright2.core.motion.constants import HOME_BODY
-from bright2.core.motion.reach import prepare_home
+from bright2.core.motion.home import prepare_home
 from bright2.adapters.ex001.body import LIFT_CONTROLLER
 from bright2.adapters.ex001.body import LIFT_OTHERS
 from bright2.adapters.ex001.body import HEAD_SERVICE

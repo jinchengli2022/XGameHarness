@@ -26,7 +26,7 @@ class AgentContractTests(unittest.TestCase):
         self.assertEqual(len(out.getvalue().splitlines()), 1)
         return code, json.loads(out.getvalue())
 
-    def test_discovery_and_placeholders_do_not_touch_robot_or_config(self):
+    def test_discovery_and_removed_names_do_not_touch_robot_or_config(self):
         with patch('subprocess.run', side_effect=AssertionError('no processes')):
             code, result = self.invoke('list')
             self.assertEqual(code, 0)
@@ -38,8 +38,8 @@ class AgentContractTests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(described['data'], capability)
             code, pending = self.invoke('call', 'dice.read_top_face', '--input', '{"observation_id":"test-frame"}')
-            self.assertEqual(code, 4)
-            self.assertEqual(pending['error']['code'], 'NOT_IMPLEMENTED')
+            self.assertEqual(code, 2)
+            self.assertEqual(pending['error']['code'], 'UNKNOWN_CAPABILITY')
             self.assertFalse(pending['executed'])
 
     def test_motion_requires_flag_id_and_session_before_host_is_called(self):
@@ -78,7 +78,7 @@ class AgentContractTests(unittest.TestCase):
         with patch('subprocess.run', side_effect=AssertionError('no processes')):
             code, result = self.invoke('call', 'legacy.two_joint_shake')
         self.assertEqual(code, 2)
-        self.assertEqual(result['error']['code'], 'LEGACY_ENTRYPOINT')
+        self.assertEqual(result['error']['code'], 'UNKNOWN_CAPABILITY')
 
     def test_white_die_reuses_external_object_selector_without_changing_legacy_cup(self):
         with tempfile.TemporaryDirectory() as directory:

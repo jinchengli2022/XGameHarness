@@ -2,6 +2,9 @@
 import math
 import json
 from pathlib import Path
+from bright2 import ROOT
+
+DEFAULT_PATH = ROOT / "config.local.json"
 from urllib.parse import urlsplit
 
 

@@ -12,8 +12,8 @@ from scipy.spatial.transform import Rotation
 from bright2.core.frames import rigid
 from bright2.core.motion.arm import checked_compute
 from bright2.core.motion.constants import ARM_NAMES, require_arm
-from bright2.core.motion.reach import prepare_trajectory
-from bright2.core.motion.reciprocate import arrays
+from bright2.core.motion.trajectory import prepare_trajectory
+from bright2.core.motion.trajectory import arrays
 
 
 def solve_pose(kin, tcp, target, seed, *, local=True):

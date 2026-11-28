@@ -5,10 +5,10 @@ import subprocess
 import tempfile
 import unittest
 
-from experiments.calibration.capture import assess
-from experiments.calibration.capture import capture_position
-from experiments.calibration.capture import totals
-from experiments.calibration.capture import run_snapshot
+from tools.calibration.capture import assess
+from tools.calibration.capture import capture_position
+from tools.calibration.capture import totals
+from tools.calibration.capture import run_snapshot
 
 
 def frame(stamp=10.):

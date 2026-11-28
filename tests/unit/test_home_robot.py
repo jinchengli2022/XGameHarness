@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-import bright2.adapters.wallx.home_entry as home_robot
+import tools.dev.home as home_robot
+from bright2.adapters.ex001 import vendor
 
 
 class HomingTests(unittest.TestCase):
@@ -138,17 +139,17 @@ class HomingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             gate = Path(folder) / "gate.sock"
             gate.touch()
-            with patch.object(home_robot, "GATE", gate), \
+            with patch.object(vendor, "GATE", gate), \
                  patch.object(home_robot, "load_vendor") as load, \
                  redirect_stderr(io.StringIO()):
                 self.assertEqual(home_robot.main([]), 1)
                 load.return_value._Services.assert_not_called()
 
     def test_vendor_digest_matches_manifest_and_refuses_changed_script(self):
-        manifest = json.loads((Path(__file__).resolve().parents[2] / "bright2/adapters/wallx/config/vendor-source-sha256.json").read_text())
-        self.assertEqual(home_robot.VENDOR_SHA, manifest["files"]["scripts/infer_session.py"])
+        manifest = json.loads((Path(__file__).resolve().parents[2] / "bright2/adapters/ex001/vendor-source-sha256.json").read_text())
+        self.assertEqual(vendor.VENDOR_SHA, manifest["files"]["scripts/infer_session.py"])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "changed.py"
             path.write_text('raise AssertionError("must not execute")')
             with self.assertRaisesRegex(RuntimeError, "版本"):
-                home_robot.load_vendor(path)
+                vendor.load_vendor(path)

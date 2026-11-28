@@ -99,3 +99,49 @@ def retime(times,positions,velocities,accelerations,models,
                  'tcp_sample_count':sample_count,'speed_margin':SPEED_MARGIN,
                  'nonzero_velocity_waypoints':int(np.count_nonzero(np.any(np.abs(v[1:-1])>1e-8,axis=1)))}
     return (*result,diagnostics)
+
+
+def arrays(trajectory):
+    return (np.array([p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in trajectory.points]),
+            *[np.array([getattr(p, field) for p in trajectory.points], dtype=float)
+              for field in ('positions', 'velocities', 'accelerations')])
+
+def prepare_trajectory(source,start,goal,models,max_tcp_speed=MAX_TCP_SPEED,
+                       max_joint_speed=MAX_JOINT_SPEED,diagnostics=None,home_start_recovery=None):
+    from trajectory_msgs.msg import JointTrajectory
+    from trajectory_msgs.msg import JointTrajectoryPoint
+    if len(source.joint_names)!=len(set(source.joint_names)) or not set(source.joint_names)<=set(ARM_NAMES):
+        raise RuntimeError('planner returned unexpected joint names')
+    if not set(goal)<=set(source.joint_names):raise RuntimeError('planner omitted commanded joints')
+    output=JointTrajectory();output.joint_names=ARM_NAMES
+    samples=[];times=[];velocities=[];accelerations=[]
+    for p in source.points:
+        if len(p.positions)!=len(source.joint_names) or not np.isfinite(p.positions).all():raise RuntimeError('invalid planned point')
+        if any(len(values)!=len(source.joint_names) or not np.isfinite(values).all()
+               for values in (p.velocities,p.accelerations)):
+            raise RuntimeError('planner must supply finite velocities and accelerations')
+        q=dict(start);q.update(zip(source.joint_names,p.positions))
+        v=dict(zip(source.joint_names,p.velocities));a=dict(zip(source.joint_names,p.accelerations))
+        if any(abs(q[n]-start[n])>1e-6 for n in ARM_NAMES if n not in goal):
+            raise RuntimeError('planner attempted to move the inactive arm')
+        if any(abs(v.get(n,0.))>1e-8 or abs(a.get(n,0.))>1e-8 for n in ARM_NAMES if n not in goal):
+            raise RuntimeError('planner supplied motion derivatives for the inactive arm')
+        samples.append(np.array([q[n] for n in ARM_NAMES]))
+        velocities.append([v.get(n,0.) for n in ARM_NAMES]);accelerations.append([a.get(n,0.) for n in ARM_NAMES])
+        times.append(p.time_from_start.sec+p.time_from_start.nanosec*1e-9)
+    if len(samples)<2 or any(b<=a for a,b in zip(times,times[1:])):raise RuntimeError('invalid trajectory timing')
+    if max(abs(samples[0][i]-start[n]) for i,n in enumerate(ARM_NAMES))>.005:raise RuntimeError('planner start differs from requested start')
+    if max(abs(samples[-1][ARM_NAMES.index(n)]-goal[n]) for n in goal)>.002:raise RuntimeError('planner missed joint goal')
+    # Begin at the requested resting pose; never insert an unverified 0.2 s move.
+    samples[0]=np.array([start[n] for n in ARM_NAMES])
+    times,samples,velocities,accelerations,metrics=retime(times,samples,velocities,accelerations,models,
+        max_tcp_speed=max_tcp_speed,max_joint_speed=max_joint_speed,max_joint_acceleration=MAX_JOINT_ACCELERATION,
+        home_start_recovery=home_start_recovery)
+    if diagnostics is not None:diagnostics.update(metrics)
+    print(f"轨迹预计 {metrics['duration_s']:.1f} 秒；中间点连续通过，末端停稳。",flush=True)
+    for q,t,v,a in zip(samples,times,velocities,accelerations):
+        p=JointTrajectoryPoint();p.positions=q.tolist()
+        p.velocities=v.tolist();p.accelerations=a.tolist()
+        ns=round(float(t)*1e9);p.time_from_start.sec=ns//1000000000;p.time_from_start.nanosec=ns%1000000000
+        output.points.append(p)
+    return output

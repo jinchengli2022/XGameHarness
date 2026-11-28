@@ -1,0 +1,7 @@
+{
+  "reviewed_image": "robot_client:ubuntu24.04-v00.13.16_bright",
+  "reviewed_date": "2026-11-27",
+  "files": {
+    "scripts/infer_session.py": "2395efbc7f013e647e3714346760119ef73cc9e9948a7f87d580d952801c25a3"
+  }
+}

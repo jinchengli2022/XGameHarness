@@ -8,7 +8,7 @@ CAPABILITIES = [{'name': 'observation.capture',
   'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
-  'source': 'aruco_reach.Robot.snapshot',
+  'source': 'bright2.adapters.ex001.robot.Robot.snapshot',
   'success_checks': ['new image after request', 'image/state skew <=80 ms', 'matching CameraInfo'],
   'limitations': ['head camera only; no object interpretation'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]

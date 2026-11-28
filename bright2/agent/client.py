@@ -277,19 +277,4 @@ def doctor():
         data.update(container_available=False, note="Run on xr with Docker access for ROS capabilities")
         return data
     data.update(container_available=True, image=inspected.stdout.decode().strip())
-    # AST inspection does not import vendor code or create any ROS clients.
-    code = '''import ast,json,pathlib
-p=pathlib.Path('/tmp/bright2-manual/node.json')
-if p.exists():
- d=json.loads(p.read_text()); root=pathlib.Path(d['overlay']); settings=root/'bright2/adapters/wallx/settings.py'
- if not settings.exists(): settings=root/'bright2/session_settings.py'
- t=ast.parse(settings.read_text())
- version=next(ast.literal_eval(n.value) for n in t.body if isinstance(n,ast.Assign) and any(isinstance(x,ast.Name) and x.id=='SETTINGS_VERSION' for x in n.targets))
- print(json.dumps({'overlay':str(root),'settings_version':version}))
-else: print('{}')
-'''
-    probe = run(["docker", "exec", CONTAINER, "python3", "-c", code], check=False)
-    if probe.returncode == 0:
-        data["wallx_overlay"] = loads(probe.stdout)
-    data["wallx_note"] = "Agent sessions use existing ROS kernels independently of the Wall-X overlay"
     return data

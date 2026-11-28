@@ -6,16 +6,15 @@ import numpy as np
 from scipy.interpolate import BPoly
 
 from bright2.core.kinematics import ArmKinematics
-from experiments.aruco_reach import ARM_NAMES
-from experiments.shake.wrist_shake import wave
-from experiments.shake.wrist_shake import build
-from experiments.shake.wrist_shake import verify_sweep
-from experiments.shake.wrist_shake import assess
-from experiments.shake.wrist_shake import WristRobot
-from experiments.shake.wrist_shake import horizontal_geometry
-from tests.unit.test_aruco_reach import urdf
-from tests.unit.test_aruco_reach import Trajectory
-from tests.unit.test_aruco_reach import Point
+from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.shake import wave
+from bright2.core.motion.shake import build
+from bright2.core.motion.shake import verify_sweep
+from bright2.core.motion.shake import assess
+from bright2.core.motion.shake import horizontal_geometry
+from tests.unit.test_robot_motion import urdf
+from tests.unit.test_robot_motion import Trajectory
+from tests.unit.test_robot_motion import Point
 
 
 class WristShakeTests(unittest.TestCase):
@@ -150,11 +149,6 @@ class WristShakeTests(unittest.TestCase):
         result = assess([{'joints': [0.]*12}]*10, self.start, 'left', 10)
         self.assertEqual(result['observed_cycles'], 0)
 
-    def test_nonwrist_drift_is_checked_during_execution(self):
-        robot = WristRobot.__new__(WristRobot)
-        robot.record_motion = True; robot.fixed_arm_joints = {'left_arm_joint1': 0.}
-        with patch('experiments.shake.wrist_shake.ReciprocatingRobot.check_body', return_value={'left_arm_joint1': .016}):
-            with self.assertRaisesRegex(RuntimeError, 'non-wrist'): robot.check_body()
 
 
 if __name__ == '__main__': unittest.main()

@@ -35,7 +35,7 @@ CLI 选项只作用于本次，不写入持久配置。没有预览后执行或�
 
 ## 数据流与坐标
 
-主机 `bright2.posebridge` 调用原 `scripts/request_pose.py`，保留原客户端的取帧、HTTP 及网页回执逻辑；GPU 服务仍由外部项目维护，本入口不自动 start/pause 服务。主机将非秘密 PoseBridge 配置和本次 JSON 送入容器临时目录，`bright2.object_pose_preview` 完成检查、转换和可选规划，退出时取回报告并删除临时工作目录；传输失败时保留容器目录供排查，并且不把完成但未取回结果的运行报告成成功。不修改厂商代码，不安装 overlay，不重启服务。现有 Wall-X 手动入口向容器传递设置前会过滤新增的主机配置段，保持 v4 overlay 兼容。
+主机 `bright2.adapters.posebridge.client` 调用原 `scripts/request_pose.py`，保留原客户端的取帧、HTTP 及网页回执逻辑；GPU 服务仍由外部项目维护，本入口不自动 start/pause 服务。主机将非秘密 PoseBridge 配置和本次 JSON 送入容器临时目录，`bright2.adapters.posebridge.preview` 完成检查、转换和可选规划，退出时取回报告并删除临时工作目录；传输失败时保留容器目录供排查，并且不把完成但未取回结果的运行报告成成功。不修改厂商代码，不安装 overlay，不重启服务。旧 Wall-X 手动入口已退役；当前入口只读取根目录配置中的 posebridge 段。
 
 `T_A_B` 把 B 坐标转换到 A，位置单位米；RPY 为弧度，约定 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`。头相机 X 右、Y 下、Z 前，不能把相机 Z 当桌面向上。
 

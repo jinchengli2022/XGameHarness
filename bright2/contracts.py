@@ -9,7 +9,7 @@ import re
 SCHEMA_VERSION = 1
 
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-TERMINAL = {"succeeded", "observed", "planned", "rejected", "failed", "unknown", "not_implemented"}
+TERMINAL = {"succeeded", "observed", "planned", "rejected", "failed", "unknown"}
 
 
 class CapabilityError(Exception):

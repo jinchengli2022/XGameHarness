@@ -5,7 +5,7 @@ from scipy.interpolate import BPoly
 from bright2.core.kinematics import ArmKinematics
 from bright2.core.frames import pose_from_xyzrpy
 from bright2.core.motion.trajectory import retime
-from tests.unit.test_aruco_reach import urdf
+from tests.unit.test_robot_motion import urdf
 
 
 class SmoothTrajectoryTests(unittest.TestCase):

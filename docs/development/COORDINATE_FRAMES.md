@@ -2,7 +2,7 @@
 
 头部相机与两臂基座保持固定，统一使用 `head_camera` 光学系作为根：X 向画面右、Y 向下、Z 向前，位置单位米。RPY 单位弧度，约定 `Rz(yaw) @ Ry(pitch) @ Rx(roll)`。内部使用刚体矩阵，奇异位置返回一组等价 RPY，不依赖欧拉角分量直接加减。
 
-`bright2.coordinate_frames.FrameSnapshot` 提供：
+`bright2.core.frames.FrameSnapshot` 提供：
 
 - `transform_point(point, from_frame, to_frame, timestamp=...)`
 - `transform_pose(matrix, from_frame, to_frame, timestamp=...)`
@@ -49,7 +49,6 @@ bash /home/xr/workspace/BRIGHT2/tools/dev/inspect_frames.sh \
 
 第二个位置验证：固定上一轮测量变换，8 组新图像平均投影误差左 1.665、右 0.499 px，原有链路左 92.763、右 96.672 px。标记估计位置移动约 63 mm，主要沿头部相机深度方向。各相机独立 PnP 的标记中心转换后平均分歧左 2.89、右 8.18 mm，不能以低像素误差代替三维精度指标。结果保存在 `.build/camera-pair-analysis/validation-20261127-221326/`，没有重新拟合新位置、应用标定或驱动机械臂。双臂反馈未变，头部反馈有微小变化并已记录。仍需扩大空间采样范围并核对动态手眼/TCP 链路。
 
-2026-11-27 后续：用户将码放到左侧后，三路同时完整检测成功，8 组图像已保存（xr 清单 `.build/frame-inspection/pair-batch-20261127-220737.json`）。新增 `bright2.camera_pair_analysis` 对保存的快照进行离线分析，正确处理手腕鱼眼畸变。运行方式为在包含 OpenCV ArUco、NumPy 的环境中执行 `python3 -m bright2.camera_pair_analysis --snapshots <至少六个快照目录> --output <新结果目录>`；不订阅 ROS、不调用运动接口。当前固定使用本次 50 mm / ID 0 标记。
 
 本批前 4 组拟合、后 4 组验证：原有变换的角点误差约左 96、右 99 px；新测量的留出误差均值左 0.463、右 0.571 px。右侧三维平移估计各轴标准差达 7.93/13.96/9.26 mm，说明单个小平面码仍有明显深度/朝向不确定性。重复帧不能代替不同空间位置的验证。这批结果位于 `.build/camera-pair-analysis/batch-20261127-220737/`，仅代表采样时的手腕姿态，没有应用到 `FrameSnapshot` 或机器人。下一步应移动码而保持相机/双臂不动，检查候选变换在另一位置的投影；不能把本次常量外参用于随后运动中的手腕相机。
 
@@ -60,3 +59,5 @@ bash /home/xr/workspace/BRIGHT2/tools/dev/inspect_frames.sh \
 人工检查投影图发现明显错位：左腕青色预测框位于墙面/桌边附近，实际可见的部分标记在更下方桌面处。缺少完整角点所以不报告精确像素误差，但不能将当前链路视为可用标定。需核对历史标定适用的头部/机械臂参考姿态、neutral 定义、相机模型/图像坐标及矩阵方向；尚不能归因于单个参数。右腕实际码被遮挡，不作独立误差结论。
 
 下一步需将同一个标记分别放到头部＋左手相机、头部＋右手相机同时清晰可见的位置，保持拍摄时静止，进行多位置的交叉投影验证。标记可拿起或移动，头部相机及机械臂基座保持固定。验证通过后，再核对真实 TCP 和控制器命令坐标语义，最后进行低速、小距离的实机运动验证；不可直接以当前几何结果替代这些步骤。
+
+旧单批 camera_pair_analysis 开发入口已退役。当前维护流程使用 tools/calibration/capture.py、solve.py、inspect.py，见 CAMERA_PAIR_CAPTURE.md 与 CAMERA_PAIR_SOLUTION.md；历史批次与开发记录见基线提交 fd60e08。

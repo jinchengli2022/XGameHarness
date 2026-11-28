@@ -1,4 +1,5 @@
 import unittest
+from bright2.core.motion.geometry import base_to_arm
 import numpy as np
 
 from bright2.core.frames import FrameSnapshot
@@ -60,3 +61,14 @@ class CoordinateFrameTests(unittest.TestCase):
         for angles in ([.2,.4,-.7],[.3,np.pi/2,.9],[-.3,-np.pi/2,-.8]):
             pose=pose_from_xyzrpy([.1,.2,.3,*angles])
             np.testing.assert_allclose(pose_from_xyzrpy(xyzrpy_from_pose(pose)),pose,atol=1e-7)
+
+class BodyTransformTests(unittest.TestCase):
+    def test_body_transform_includes_lift_and_rotated_mount(self):
+            xml = '''<robot><joint name="lift" type="prismatic"><parent link="base_link"/>
+            <child link="lift_link"/><origin xyz="1 0 0"/><axis xyz="0 0 1"/></joint>
+            <joint name="mount" type="fixed"><parent link="lift_link"/><child link="left_arm_base_link"/>
+            <origin xyz="0 .2 0" rpy="0 0 1.5707963267948966"/></joint></robot>'''
+            pose = base_to_arm(xml, 'left', {'lift': .4})
+            np.testing.assert_allclose(pose[:3, 3], [1, .2, .4])
+            np.testing.assert_allclose(pose[:3, :3] @ [1, 0, 0], [0, 1, 0], atol=1e-12)
+            with self.assertRaises(ValueError): base_to_arm(xml, 'right', {'lift': .4})

@@ -72,7 +72,7 @@ CAPABILITIES = [{'name': 'motion.plan_target',
                    'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
-  'source': 'desktop_home.execute_home / aruco_reach.prepare_home',
+  'source': 'bright2.core.motion.home.prepare_home / execute_home',
   'success_checks': ['existing project-home interfaces and feedback checks', 'caller declares empty hands'],
   'limitations': ['explicit independent home only; not automatic session exit',
                   'load declaration is not a grasp sensor'],
@@ -108,72 +108,7 @@ CAPABILITIES = [{'name': 'motion.plan_target',
       'fixed-pose local IK, native planner and retimed spline line checks', 'live FK path monitoring'],
   'limitations': ['generic fixed-orientation translation; caller assesses grasp and environment from images',
       'no surveyed tabletop or edge check; no force/contact control'],
-  'validation': 'offline_tests; physical acceptance pending: docs/STATUS.md'},
- {'name': 'legacy.two_joint_shake',
-  'description': '已有空手 J1/J5 同步摇动；独立进程完成后切空闲',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/test_two_joint_shake.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'},
- {'name': 'legacy.reciprocate',
-  'description': '已有独立平移往复试验',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/test_reciprocate.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'},
- {'name': 'legacy.aruco_reach',
-  'description': '已有双臂顺序到码/回零测试',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/test_aruco_reach.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'},
- {'name': 'legacy.camera_calibration',
-  'description': '已有多位置相机采集和标定求解',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/capture_camera_pairs.sh / tools/dev/solve_camera_pairs.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'},
- {'name': 'legacy.wallx_manual',
-  'description': '已有 Wall-X 人工同步入口；活动 overlay 需另行核对',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/run_manual_robot.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'}]
+  'validation': 'offline_tests; physical acceptance pending: docs/STATUS.md'}]
 
 def plan(self, name, args):
     from types import SimpleNamespace
@@ -183,9 +118,9 @@ def plan(self, name, args):
     import bright2.core.motion.shake as wrist_shake
     from bright2.core.motion.constants import ARM_NAMES
     from bright2.core.motion.constants import HOME_BODY
-    from bright2.core.motion.reach import prepare_home
+    from bright2.core.motion.home import prepare_home
     from bright2.core.motion.home import execute_home
-    from bright2.core.motion.reciprocate import base_to_arm
+    from bright2.core.motion.geometry import base_to_arm
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
     self.check_calibration()
@@ -258,9 +193,9 @@ def check_plan(self, plan):
     import bright2.core.motion.shake as wrist_shake
     from bright2.core.motion.constants import ARM_NAMES
     from bright2.core.motion.constants import HOME_BODY
-    from bright2.core.motion.reach import prepare_home
+    from bright2.core.motion.home import prepare_home
     from bright2.core.motion.home import execute_home
-    from bright2.core.motion.reciprocate import base_to_arm
+    from bright2.core.motion.geometry import base_to_arm
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
     self.require_plan_arm(plan)
@@ -283,9 +218,9 @@ def execute(self, plan):
     import bright2.core.motion.shake as wrist_shake
     from bright2.core.motion.constants import ARM_NAMES
     from bright2.core.motion.constants import HOME_BODY
-    from bright2.core.motion.reach import prepare_home
+    from bright2.core.motion.home import prepare_home
     from bright2.core.motion.home import execute_home
-    from bright2.core.motion.reciprocate import base_to_arm
+    from bright2.core.motion.geometry import base_to_arm
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
     event = {"arm": plan["arm"], "kind": plan["kind"], "plan_artifact": plan["artifact"]}

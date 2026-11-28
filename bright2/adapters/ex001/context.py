@@ -20,7 +20,7 @@ from bright2.core.frames import rigid
 from bright2.adapters.ex001.gripper import Gripper
 from bright2.adapters.posebridge.validation import describe_pose
 from bright2.adapters.ex001.observation import check_stationary
-from bright2.core.motion.reciprocate import base_to_arm
+from bright2.core.motion.geometry import base_to_arm
 from bright2.contracts import Cancelled
 from bright2.contracts import CapabilityError
 from bright2.contracts import loads

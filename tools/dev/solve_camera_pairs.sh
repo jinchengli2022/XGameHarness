@@ -15,10 +15,10 @@ bright2_container=${X2ROBOT_CLIENT_CONTAINER:-ex001_client-robot_client-1}
 bright2_tmp=$(docker exec "$bright2_container" mktemp -d /tmp/bright2-solve-pairs-XXXXXX)
 trap 'docker exec "$bright2_container" rm -rf "$bright2_tmp" >/dev/null' EXIT
 docker cp "$bright2_root/bright2" "$bright2_container:$bright2_tmp/bright2"
-docker cp "$bright2_root/experiments" "$bright2_container:$bright2_tmp/experiments"
+docker cp "$bright2_root/tools" "$bright2_container:$bright2_tmp/tools"
 docker cp "$bright2_session" "$bright2_container:$bright2_tmp/session"
 docker exec "$bright2_container" bash -c \
-  'source /opt/xr/setup.bash; export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; exec python3 -m experiments.calibration.solve fit --session "$1/session" --output "$1/result"' \
+  'source /opt/xr/setup.bash; export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; exec python3 -m tools.calibration.solve fit --session "$1/session" --output "$1/result"' \
   solve-pairs "$bright2_tmp"
 mkdir -p "$(dirname "$bright2_output")"
 docker cp "$bright2_container:$bright2_tmp/result" "$bright2_output"
