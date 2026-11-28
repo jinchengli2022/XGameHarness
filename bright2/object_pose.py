@@ -11,7 +11,7 @@ def finite_number(value, name, minimum=0):
     return float(value)
 
 
-def validate_result(result, settings):
+def validate_result(result, settings, *, expected_object="骰盅"):
     if not isinstance(result, dict):
         raise ValueError("PoseBridge response must be an object")
     request_id = result.get("request_id")
@@ -20,8 +20,8 @@ def validate_result(result, settings):
     status = result.get("status")
     if status not in ("estimated", "not_detected", "pose_unavailable"):
         raise ValueError("unknown PoseBridge status")
-    if result.get("object") != "骰盅":
-        raise ValueError("unexpected object (expected 骰盅)")
+    if expected_object not in ("骰盅", "白色大骰子") or result.get("object") != expected_object:
+        raise ValueError("unexpected object (expected " + expected_object + ")")
     if result.get("frame_id") != settings["frame_id"]:
         raise ValueError("unexpected head optical frame")
     finite_number(result.get("timestamp_ms"), "timestamp_ms", 1)
@@ -48,8 +48,8 @@ def describe_pose(matrix):
     return {"matrix": matrix.tolist(), "xyz_m": values[:3], "rpy_rad": values[3:]}
 
 
-def convert_object(result, settings, solution):
-    pose = validate_result(result, settings)
+def convert_object(result, settings, solution, *, expected_object="骰盅"):
+    pose = validate_result(result, settings, expected_object=expected_object)
     if pose is None:
         return {"status": result["status"], "object_frames": {},
                 "target": {"status": "no_valid_observation"}}

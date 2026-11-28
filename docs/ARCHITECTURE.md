@@ -2,7 +2,26 @@
 
 ## 职责划分
 
-Wall-X API 根据图像、机器人状态和任务指令预测动作。机器人 client 负责采集、协议转换、插值、控制和循环调度。harness 是可选的自定义中间层，用于任务拆分、观测处理、动作检查和记录；本仓库尚未实现它。
+Wall-X API 根据图像、机器人状态和任务指令预测动作。机器人 client 负责采集、协议转换、插值、控制和循环调度。本仓库新增 `bright2.agent` 作为 Agent 可调用的原子能力层，直接复用已有 ROS/几何/运动内核；它不是 WebSocket 代理，也尚未实现骰子业务状态机。
+
+## Agent 原子能力层
+
+```text
+Codex 阅读 AGENTS / AGENT_API / DICE_SOP
+  → tools/agent.sh → catalog/contracts：发现、schema 和效果类别
+  → host：固定源码/标定/限值副本，启动独立容器内会话
+  → Unix socket RPC → server：请求去重/日志、互斥所有权、并发查询/停止
+  → engine：计划有效期和状态版本、执行门禁、故障状态
+  → backend → 原 keyboard_arm / left_gripper / keyboard_shake / desktop_home
+            → 原相机采集、object_pose / object_pose_preview、候选标定
+  → ROS 反馈检查 → 结构化结果 + artifact → Codex 决定下一步
+```
+
+ROS 只在 server 主线程访问，RPC 线程不直接操作机器人。会话持续占用原 `/tmp/bright2-aruco-reach.lock`，正常动作完成后不自动退出/松爪。主机 PoseBridge 请求采用 begin/finish 观测协议，由同一会话持续监视时间戳和静止状态；能保持会话所有权，不再在夹持中启动一个要求 mode 1 的独立观测 worker。旧定位 shell 仍保留原流程。
+
+新层分开维护请求日志、一次性计划和未来游戏状态。服务端不重启复用旧会话，不重放未确认动作；故障或停止阻止继续运动，显式关闭不自动 home。新层不安装到厂商节点，不改变原 Wall-X 手动退出回零。源文件、契约、生命周期和扩展方法见 [AGENT_API](AGENT_API.md)，任务检查链见 [DICE_SOP](DICE_SOP.md)。
+
+## Wall-X 路径
 
 BRIGHT2 现已实现可选的**客户端手动同步适配层**，不是 WebSocket 代理：`bright2/runtime.py` 在采样前等待终端，`trajectory.py` 在完整解码后截取状态锚点 + 8 帧，再复用原执行器；普通任务仍选原 client。通过 `tools/prepare_overlay.py` 生成状态机接入副本，未修改或重启现有服务。详见 [手动模式](MANUAL_SYNC.md)。
 

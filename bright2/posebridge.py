@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTAINER = "ex001_client-robot_client-1"
 
 
-def request_pose(settings, output):
+def request_pose(settings, output, *, obj=None):
+    if obj not in (None, "dice_cup", "white_die"):
+        raise ValueError("unsupported PoseBridge object")
     root = Path(settings["client_root"]).expanduser().resolve()
     files = [root / "scripts/request_pose.py", root / "src/pos3r/onetime_client.py",
              root / "src/pos3r/robot_rgb_sender.py"]
@@ -26,6 +28,8 @@ def request_pose(settings, output):
     (output / "client-source.json").write_text(json.dumps(fingerprints, indent=2) + "\n")
     command = ["python3", str(files[0]), "--server", settings["server"],
                "--timeout", str(settings["timeout_s"])]
+    if obj is not None:
+        command += ["--obj", obj]
     try:
         response = subprocess.run(command, cwd=root, capture_output=True,
                                   timeout=settings["timeout_s"] + 40)

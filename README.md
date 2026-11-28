@@ -1,6 +1,21 @@
 # BRIGHT2 骰子任务开发工作区
 
-本项目计划在 Quanta X1 Pro 上利用 Wall-X 预测动作，并由已有机器人 client 执行，继续开发骰子相关任务。骰子识别、抓取、投掷、点数判断和任务完成条件尚未确定；它们是待选择的功能方向，不是现有功能。
+本项目在 EX001 / Quanta X1 Pro 上开发骰子任务。现在有两个入口：Agent 原子能力层用于分步感知、规划、执行和检查；原 Wall-X 人工同步入口用于模型动作实验。完整抓杯、贴桌摇骰、读点和 13 点游戏状态尚未实现。
+
+## 给后续 Agent 的入口
+
+在机器人主机 `/home/xr/workspace/BRIGHT2` 下启动 Codex，先读 [AGENTS.md](AGENTS.md)、[能力接口](docs/AGENT_API.md)、[骰子 SOP](docs/DICE_SOP.md) 和 [实际验证状态](docs/STATUS.md)。无需安装新 overlay 即可发现能力：
+
+```bash
+bash tools/agent.sh list
+bash tools/agent.sh describe perception.locate_object
+bash tools/agent.sh doctor
+bash tools/agent.sh session start
+```
+
+默认会话只读。统一 JSON 接口已整合头部观测、骰盅/白骰定位、坐标变换、左臂到点/点动/单轴摇动规划、执行、夹爪、项目 home 及状态查询/停止。实际动作必须使用获准的运动会话并显式执行；任务判断尚缺的接口返回 `NOT_IMPLEMENTED`。双关节等独立试验保留原入口并在清单标明，不能当作已完成会话整合。会话结束规则、超时去重和逐步检查见上述两份文档。
+
+## 原 Wall-X 手动同步路径
 
 **当前可以复用机器人上完整的 Wall-X client，无需从零重写相机、状态采集和运动执行。** 用户已安装手动模式并运行实机；日志证实 API 返回后被夹爪范围检查拒绝，尚无手动模式成功执行的验证结果。
 
@@ -28,6 +43,8 @@
 ## 文档导航
 
 - [Agent 工作入口](AGENTS.md)：后续 agent 的阅读顺序和开发约定。
+- [Agent 能力接口](docs/AGENT_API.md)：能力矩阵、JSON 契约、持续会话、已有实现与占位接口。
+- [骰子任务 SOP](docs/DICE_SOP.md)：六个场景的逐步流程、检查点、失败处理及当前阻塞。
 - [当前状态](docs/STATUS.md)：已完成、缺口、后续开发建议。
 - [架构和源码入口](docs/ARCHITECTURE.md)：数据流、关键转换、可复用模块。
 - [Wall-X API 协议](docs/WALLX_API.md)：请求响应、同步与 RTC、harness 接入。
@@ -56,6 +73,6 @@ J1 ±3° + J5 ±5°、1.3 Hz、三周期已实测；J1 指令延后 28 ms 后，
 机器人执行       ← xr client ← 完整动作轨迹     ← Wall-X API
 ```
 
-直接调用云端可先验证基础动作能力。需要识别骰子状态、分阶段执行、判断完成或记录实验时，再加入 harness。当前已有手动同步适配层和离线模拟器，没有运行中的 WebSocket harness、模型服务或骰子识别程序。
+需要使用 Wall-X 做分阶段动作预测时，可进一步接入任务 harness。当前已有 Agent 原子能力层、手动同步适配层和离线模拟器；Agent 层直接复用 ROS 能力，不是 WebSocket 代理。尚无完整骰子业务状态机和读点程序。
 
 原始材料有版本混用和图片表格截断；以当前部署代码核对客户端行为，云端能力以实际 metadata 与响应验证。不要把客户端能发某个字段等同于云端已支持该字段。

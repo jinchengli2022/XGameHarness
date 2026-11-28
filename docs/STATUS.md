@@ -2,6 +2,20 @@
 
 记录日期：2026-11-28，Asia/Shanghai。
 
+## 最新：2026-11-28 Agent 原子能力入口、持续会话与骰子 SOP
+
+- 用户要求先整合已有原子能力、给缺失能力留接口，使后续 Codex 在机器人主机仓库中读文档、发现能力并逐步调用；本轮不要求完成整局。新增 `bright2/agent/` 和 `tools/agent.sh`，不改厂商安装目录、不安装/重启 overlay，原键盘、定位、home 和 Wall-X 入口保留。
+- 机器可读清单包含 **14 个 available、17 个 not_implemented、6 个 legacy_entrypoint**。已接入真实状态/头部采图、PoseBridge 骰盅或白骰定位、同一候选标定的坐标换算、左臂绝对点/小步/J5 摇动/项目 home 规划、一次性计划执行、左夹爪、会话/请求查询和停止/关闭。`available` 是代码接入状态，不等于新适配层的运动实机验收。双关节、平移往复、ArUco 到点、桌面/相机标定和 Wall-X 独立试验保留原入口，明确不能通过通用 call 偷偷启动。
+- 新服务端持有原共用锁，持续保留同一个 ROS/夹爪上下文；CLI 通过 Unix socket 发结构化请求，不再依赖 TTY 按键。默认只读；实际动作需运动会话、显式 execute 和请求 ID。单请求、不排队；请求执行前持久写入日志，同 ID 同参数复用结果，冲突拒绝；计划 60 秒有效且一次性消费，绑定状态/起点/夹爪/标定。源码、候选标定或厂家关节限值变化会阻止旧会话执行。超时/客户端退出返回 unknown，禁止新 ID 重放未确认动作。
+- 停止与关闭分离：stop 尝试取消/切空闲，保留夹爪控制器，不张开、不 home，并使会话不可继续运动；必须查看 idle_confirmed。有闭合意图时 close 要求物体支撑声明，关闭可能停用本会话激活的夹爪控制器。关闭反馈丢失返回 CLOSE_UNCONFIRMED/unknown，不能报告无副作用。没有实测新入口中断后的负载保持和停止延迟。原 Wall-X `home_on_stop=true`/mode 11 退出回零不变。
+- PoseBridge 新入口显式选择 `dice_cup` / `white_die`，原 shell 默认杯行为不变。采用同会话 begin/finish 时间戳监视，避免在保持夹持时另起要求 mode 1 的旧 worker；默认要求 `pose_validation.status=accepted`，核验新帧、同步反馈、静止/时效/对象/刚体和标定，始终不配置抓取 TCP 偏移。杯中心/开口方向按响应保留并校验；没有读点结果。重复观测 ID 明确是历史结果；中断的同 ID 不重新调用外部推理。本轮只做适配与离线测试，未通过新入口发真实 PoseBridge 推理，mode 29 夹持中取观测仍待实机联调。
+- 抓取、抓稳、扶正、桌面几何、白红身份、罩骰、贴桌摇、垂直揭盅、放置、读点、合规、账本/策略/播报/恢复均保留明确 schema 和阻塞原因，调用返回 `NOT_IMPLEMENTED`/退出码 4，零硬件副作用。新增 `docs/AGENT_API.md`、`docs/DICE_SOP.md`，更新 AGENTS/README/ARCHITECTURE。SOP 覆盖六个 case 和逐步证据；≤7 必须继续、13 必须停止，8～12 策略和爆分处理尚需定义，不用随机骰点作为评分。
+- 离线验证：本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q` 和 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 各 **201 项通过，无跳过**。新增 34 项覆盖发现无副作用、严格输入、未实现接口、白骰选择兼容、一次性/过期计划、重复/冲突请求、执行中查询与停止、夹持关闭前置、关闭不确定性、坐标往返/标定与身体门禁、定位深度/对象/时效、通信超时和观测重放。真实 socket 测试使用假的运动 backend，不是实机动作验证。Python 语法、shell 语法、文档链接、两端 diff 空白检查通过；最终 22 个改动文件逐项同步核对。
+- xr 只读联调：会话 `s-1e71c005d8144321a915b156`，`allow_motion=false`，真实 robot.state、头部 JPEG/同步状态采集、head_camera↔left_neutral 往返（数值误差约 8.33e-17 m）通过；左 J5 +0.2° **仅规划**通过，相同 request_id 返回同一 plan_id。随后 stop/close 成功，`control_changed=false`、`idle_confirmed=true`、`gripper_cleanup.deactivation_needed=false`，最终记录 closed/mode 1，独立复核锁已释放。坐标往返是数学自洽性，不是物理定位精度。记录在 xr `.build/agent-refactor/` 与 `.build/agent/sessions/<session_id>/`，本地副本 `.build/agent-refactor/xr-evidence/`。
+- 仓库同步前核对 xr 最新 HEAD `4ffdfd5`（期间原工作已合并提交），逐文件比较，未覆盖并发改动；修改前文件备份到 xr `.build/before-agent-capabilities-20261128-100328/`。本轮不读出/修改根密钥文件、不发机器人运动/夹爪命令、不调用 Wall-X 云端。`doctor` 核对镜像仍为 `v00.13.16_bright`，活动手动 overlay 为 `/opt/bright2/releases/42c00cdeeee420fbc171/python`、settings version 3，与主机 version 4 仍不一致；新原子层独立运行，不代表旧手动入口已完成升级。
+- 补充本次阅读时发现的既有运行证据：键盘 `run-qyIDWw` 已有绝对到点、开合及两次三周期摇动记录，闭合为 `close_not_fully_reached`、`grasp_confirmed=false`；独立 `run-iEDfYX` 已有项目 home 成功，ArUco `run-aeJWsS` 已有完整顺序成功。它们更新旧条目“待实测”的局部状态，但不证明杯口贴桌、夹稳、骰子未飞出或完整任务成功；本轮没有重新执行这些动作。
+
+
 ## 最新：2026-11-28 朝向沿起终点水平连线，夹爪保持水平
 
 - 用户明确只约束夹爪朝向沿起点到终点的水平连线，不要求移动轨迹为直线。已将默认 `--target-orientation auto` 从自由选向改为固定几何规则：每次 `g` 读取当前 state，以当前 TCP→输入目标 XYZ 的 **base_link XY 投影**确定航向，夹爪上方向保持 base_link +Z，目标 XYZ/Z 不变。Pose3R/PoseBridge 的物体旋转不参与；本次规划中目标朝向固定，不按运动途中残余位移重新转向。
