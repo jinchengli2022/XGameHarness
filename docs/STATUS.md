@@ -79,7 +79,6 @@
 - 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v` 与 xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 141 项通过，无跳过。新增 11 项覆盖原始接口/限位拒绝、闭合负噪声和反馈失联、命令范围与渐变、张开阻挡/闭合未到位区分、停止保持、只激活/停用左控制器、启用回复丢失清理，以及键盘开合不发臂轨迹/中断不执行下一键。旧源码/键盘测试/文档备份在 xr `.build/before-keyboard-gripper/`；diff/shell 语法检查通过。
 - 未验证：实际开合方向与到位、启停响应、接触物体后的夹持力、退出后的负载保持、带盅摇动。原有小步跟踪偏差仍未解决。夹住物体后应先放稳再退出；不要把新增开合或闭合位置到位当成带盅甩腕通过。
 
-
 ## 最新：2026-11-28 左臂输入绝对坐标目标，零偏移到 TCP 点
 
 - 用户提出将 `request_object_pose.sh` 输出的 `left_neutral` XYZ 输入键盘控制工具，并明确选择“直接到输入的坐标点（不自动抓取）”。新增 `--target-left-neutral X Y Z`（米）：默认只读规划；`--execute` 下先按 `g` 从当前反馈规划，显示目标/距离/耗时/到位标准，再按新输入的 `y` 才执行，其他普通键取消。执行后返回键盘微调界面，退出保持位置，不自动 home 或抓取。
@@ -90,7 +89,6 @@
 - 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 130 项通过、无跳过；新增覆盖 neutral/TCP 转换、零偏移、非法输入、绝对到点验收标准、只读/取消/无确认不使能、确认后执行并继续微调、未设置目标的行为。`git diff --check` 和 shell 语法通过，代码/说明已同步，无需 install/重启。
 - 未验证：绝对坐标实机运动、物理定位精度和负载/接触。上一条键盘点动跟踪偏差尚未修复，新增模式不应被描述为该问题已解决；失败诊断和停止机制保留。现场物体/身体移动后需重新获取坐标，不能继续使用示例旧点作为实时观测。
 
-
 ## 最新：2026-11-28 键盘首次实机到位失败，补充停止前诊断
 
 - 用户运行 `run-18ORg7`，按 `w` 请求前移 5 mm，约 1.326 秒轨迹执行后在独立到位检查失败，已确认空闲。实机尝试来自用户，本轮未主动执行任何运动。旧日志事件停留在 `executing`，没有保存到位等待期间的实际误差。
@@ -98,7 +96,6 @@
 - 复用 `Robot.execute` 的关节到位检查允许 0.03 rad（约 1.72°），键盘 `wait_arrival` 另要求 TCP ≤2 mm（5 mm 步长时）、朝向 ≤1°，连续满足 0.2 秒，最多等待 3 秒；两级验收解释了执行结束后仍会停止。只读核对当前控制器 `open_loop_control=true`，命令接口 position，镜像仍为 `v00.13.16_bright`；未改变控制器或 safety_controller 参数。关节残差的硬件原因尚未确认，不能断言为 deadband 或单纯延迟。
 - 新增 `arrival_sample` 和 `ArrivalNotReached`：保存切空闲前约 20 Hz 的有时间戳到位样本、最后一次样本、XYZ 残差、朝向误差、逐关节残差和门限；失败事件记为 `arrival_failed`，终端打印实际值/允许值/最大偏差关节，然后照常停止清理、不自动补步。未放宽原验收标准、未改速度/步长/轨迹或其他任务执行器。源码已同步 xr，旧版备份在 `.build/before-keyboard-arrival-diagnostics/`，无需 install/重启。
 - 本地及 xr 各 126 项完整测试通过、无跳过，新增覆盖失败样本与数值提示、朝向/单关节区分、稳定到位采样，以及失败证据写入后只清理一次且不执行下一按键。验证命令仍为本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v`。没有新实机运动验证，实际点动偏差尚未解决。
-
 
 ## 最新：左臂键盘点动工具，已同步 xr 并完成只读验证
 
@@ -110,7 +107,6 @@
 - 实际 SSH TTY 交互仅按 `p`、`q`：`run-5MxUgM` 状态 `stopped`、`executed=false`、`events=[]`，未使能、切模式或运动。记录在 xr `.build/keyboard-arm/run-*/`。本轮没有实际点动、甩腕或 API 请求，也没有 install/重启。
 - 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v` 各 123 项通过，无跳过。新增 13 项覆盖坐标/TCP、局部无解/限位、路径/时长拒绝、漂移/起点变化、输入丢弃/EOF、运动中停止取消、未运动不误报到位、只读/TTY 边界、使能/执行失败清理和保留位置退出。shell 语法与 `git diff --check` 通过。
 - 未验证：键盘实机点动的方向、精度和停止响应；带盅负载/抓稳、杯口接触桌面及骰子翻滚仍未验证。现有高速甩腕仍仅为空手悬空验证。本工具不是贴桌力控，规划场景未必含桌面/骰盅；SSH/ROS 异常下软件停止不保证即时，需现场急停兜底。
-
 
 ## 最新：保持至少 ±7°，开放预算参数并只读核算现有约束
 
@@ -164,6 +160,12 @@
 - 本地 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -q`、xr `BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -q` 均 93 项通过，无跳过；shell 语法和 `git diff --check` 通过。新增测试覆盖时间反转、波形导数/起停、整段限值、其他关节保持、规划绕行拒绝、反馈周期、运行中非活动关节漂移和默认预览不使能/失败清理。源码已同步，无需 install/服务重启。本次没有调用真实 API。
 - 保留本轮早先误解下的平移入口 `bright2/reciprocate.py`、`tools/test_reciprocate.sh`、测试及 `docs/RECIPROCATE.md`，不作为后续摇骰子方案。平移 `run-tflROk` 10 mm/4 s/3 次执行完成，反馈范围 −3.23～13.21 mm，用户反馈幅度小、速度慢。首次停止测试的外部监视器将 flock 父进程也计为目标，因此未发信号，`run-0zFima` 正常结束；限定 Python 进程后，`run-XxFLDQ` 在执行约 3 s 发送 SIGINT，日志 `interrupted`、`cleanup_idle_confirmed=true`。独立 3 s 只读复查 mode=1/ready=true，末 1 s 的 250 个关节反馈最大范围 0.0003815 rad，记录 `stop-readback.json`。这是平移入口的中断验证；甩腕入口尚未单独实测中断，复用相同取消/空闲路径。
 - 未验证：夹持骰盅的惯量/抓稳、杯口轨迹、桌面接触、骰子是否翻滚、自动揭盅或读点。不能把空手甩腕通过等同于带盅摇骰子通过；先观察实际滚转方向是否符合用户预期，再决定后续幅度/频率和夹持测试。
+
+## 最新：用户确认可用，保存当前版本
+
+- 用户现场运行后反馈“可以用了”，要求提交当前版本。记录为用户确认当前功能可用；本次未额外执行机器人运动，未将该反馈扩大为独立量测的定位精度或逐项日志验收。
+- 保存本轮相机坐标转换/采集求解、候选标定参数、ArUco 双臂顺序到位、平滑轨迹和项目 home，以及对应测试与文档。当前配置为 TCP 参考速度 10 cm/s、到位位置门限 10 mm、位置优先且到位朝向变化最多 10°。
+- 本地与机器人端上一轮完整 80 项测试通过，真实只读四段规划通过；本次提交不包含密钥、`.build` 运行记录或其他独立实验改动。
 
 ## 最新：改为 TCP 位置优先，允许到位朝向小幅调整
 
@@ -394,3 +396,10 @@ BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" \
 交接文档已提交。本次在项目中新增手动模式代码、测试、配置示例、overlay 生成器及说明，未创建 Git 提交；没有修改容器安装源码、配置、镜像或服务。提交记录以 `git log` 为准。
 
 后续 agent 应在此处追加实际完成情况，同时更新已过时的描述，不要把本节的建议标为完成。
+
+## 2026-11-28：提交前验证
+
+- 汇总 PoseBridge 单次定位、左臂键盘摆位与夹爪控制、绝对目标朝向、同会话试摇，以及往复/双关节/甩腕工具和对应文档、测试。
+- 本机与机器人源码逐文件核对一致；保留本机文档中已有的用户确认记录。
+- 本机 `BRIGHT2_VENDOR_ROOT=/tmp/bright2-vendor .venv/bin/python -m unittest discover -s tests -v`：167 项通过；机器人使用 `.build/vendor-snapshot` 的同一测试命令：167 项通过，均无跳过。
+- 本次仅离线验证与版本提交，不代表新增实机验证；私有配置与运行产物不纳入提交。
