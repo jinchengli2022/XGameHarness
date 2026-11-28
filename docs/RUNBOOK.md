@@ -159,6 +159,21 @@ PDF 记录的宿主机包目录是 `/home/xr/bagfiles/bags_local/`，应在实�
 bash /home/xr/workspace/BRIGHT2/tools/home_robot.sh
 ```
 
-无需安装 overlay、API Key、instruction 或推理会话。脚本直接在现有 client 容器加载经过指纹校验的厂商服务辅助代码，依次 STOP → CLOSE → 关闭遥操作转发 → 空闲 → 使能硬件 → mode 11 全关节回零 → 等待 FINISH → mode 1 空闲。STOP/CLOSE 或前置操作失败即停止，不回零；回零失败/超时/中断尝试切回空闲，返回非零退出码。没有自动重试。
+当前入口回到**项目 home**：双臂 12 个关节为 0，升降 0.40 m，头部 pitch=0.24 rad、yaw=0。先在当前身体姿态下只读规划双臂轨迹；执行顺序为：STOP/CLOSE、关闭遥操作转发、使能 → 执行双臂回零 → 空闲 → 升降到 0.40 → 头部归位 → 反馈确认 → 空闲。夹爪不发送开合命令。
 
-执行前应结束现有启动器并等待其退出清理；检测到手动 gate 或仍运行的推理启动器时拒绝，避免与退出自动回零并发。脚本不重启服务，也不发送 INIT/START 或 API 推理请求。正常命令会实际驱动全关节回零；仅检查版本可用 `bash tools/home_robot.sh --dry-run`，不会创建 ROS 节点或发命令。
+无需安装 overlay、API Key、instruction 或看见 ArUco。使用仓库 `calibration/head-camera-pairs-20261127.json` 中既有 TCP 参数计算臂轨迹速度，不进行视觉定位。双臂使用连续速度/加速度的五次样条，TCP 参考限速 10 cm/s、关节限速 0.50 rad/s、关节加速度限值 0.50 rad/s²，统一重定时并保留 10% 速度余量；头部速度 0.24 rad/s；升降沿用绝对位置控制器自身速度配置，不能把臂的 10 cm/s 当作升降速度。
+
+```bash
+# 只校验厂商辅助代码版本，不创建 ROS 节点
+bash tools/home_robot.sh --dry-run
+# 连接机器人，只读规划双臂轨迹、核对升降/头部接口
+bash tools/home_robot.sh --preview
+# 实际执行项目回零
+bash tools/home_robot.sh
+```
+
+双臂回零期间监控身体保持初始位置；双臂到位后才允许升降和头部运动。身体反馈需连续稳定 0.5 秒，升降容差 1 mm、头部 0.2°，双臂各关节容差 0.03 rad。超时、模式变化、反馈失联或步骤失败即终止后续动作，尝试取消臂轨迹、停止本次升降、将正在运动的头部保持在最新反馈位置并切空闲；停止未确认会明确报错，无自动重试。记录保存到 `.build/home-robot/run-*/home.json`。
+
+执行前应结束现有推理启动器并等待清理完成。此入口和 ArUco 测试共用互斥锁，防止同时控制；默认命令会实际运动。当前已完成离线测试和真实只读规划，整个新版回零序列尚未实机执行验证。
+
+这里改动的是独立 `home_robot.sh`；手动推理会话的 `home_on_stop` 仍使用原有厂商 mode 11 流程。

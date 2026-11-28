@@ -3,6 +3,7 @@ import json
 import math
 from pathlib import Path
 from urllib.parse import urlsplit
+from .posebridge_settings import DEFAULT_POSEBRIDGE, validate_posebridge
 
 SETTINGS_VERSION = 4  # Includes persistent exit-homing support.
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "config.local.json"
@@ -17,6 +18,7 @@ DEFAULTS = {
     "home_on_stop": True,
     "control_dt": 0.005,
     "interpolate_multiplier": 7,
+    "posebridge": DEFAULT_POSEBRIDGE,
 }
 
 
@@ -30,6 +32,7 @@ def load_settings(path, *, require_key=False):
     if not isinstance(raw, dict) or set(raw) - set(DEFAULTS):
         raise ValueError("配置必须是 JSON 对象，字段请参照 config.example.json")
     settings = {**DEFAULTS, **raw}
+    settings["posebridge"] = validate_posebridge(settings["posebridge"])
     if settings["robot_type"] != "ex001":
         raise ValueError("当前实机适配只支持 robot_type=ex001；其他机型尚未实现")
     if settings["embodiment"] != "quanta_x1_pro/gripper-g":

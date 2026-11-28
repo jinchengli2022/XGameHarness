@@ -1,0 +1,74 @@
+"""Retain planner derivatives and uniformly slow its quintic spline.
+
+Bernstein convex-hull bounds cover joint position, velocity and acceleration
+between knots. TCP speed uses dense Jacobian sampling plus a 10% margin; it is
+an offline estimate, not a certified continuous-time Cartesian bound.
+"""
+import math
+import numpy as np
+from scipy.interpolate import BPoly
+
+MAX_TCP_SPEED=.10
+MAX_JOINT_SPEED=.50
+MAX_JOINT_ACCELERATION=.50
+PLANNER_VELOCITY_SCALE=.20
+PLANNER_ACCELERATION_SCALE=.10
+SPEED_MARGIN=1.10
+
+
+def retime(times,positions,velocities,accelerations,models,
+           max_tcp_speed=MAX_TCP_SPEED,max_joint_speed=MAX_JOINT_SPEED,
+           max_joint_acceleration=MAX_JOINT_ACCELERATION):
+    limits=np.array([max_tcp_speed,max_joint_speed,max_joint_acceleration],dtype=float)
+    if not np.isfinite(limits).all() or (limits<=0).any():raise ValueError('invalid motion limits')
+    times=np.asarray(times,dtype=float)
+    q=np.asarray(positions,dtype=float);v=np.array(velocities,dtype=float,copy=True);a=np.array(accelerations,dtype=float,copy=True)
+    if times.ndim!=1 or len(times)<2 or not np.isfinite(times).all() or times[0]<0 or (np.diff(times)<=0).any():
+        raise ValueError('invalid trajectory timing')
+    if any(x.shape!=(len(times),12) or not np.isfinite(x).all() for x in (q,v,a)):
+        raise ValueError('missing or invalid planner position/velocity/acceleration')
+    # Rest-to-rest endpoints; interior planner derivatives remain intact.
+    v[[0,-1]]=0.;a[[0,-1]]=0.
+    times=times-times[0]
+    curve=BPoly.from_derivatives(times,np.stack((q,v,a),axis=1))
+    velocity=curve.derivative();acceleration=curve.derivative(2)
+    lower=np.concatenate([models[s][0].lower for s in ('left','right')])
+    upper=np.concatenate([models[s][0].upper for s in ('left','right')])
+    joint_limits=np.minimum(max_joint_speed,np.concatenate([models[s][0].velocity for s in ('left','right')]))
+    if not np.isfinite(joint_limits).all() or (joint_limits<=0).any():raise ValueError('invalid model velocity limits')
+    # Polynomial values lie in their Bernstein control-point convex hull.
+    if (curve.c<lower-1e-6).any() or (curve.c>upper+1e-6).any():
+        raise ValueError('smooth trajectory joint limit violation')
+    if (curve.c<np.minimum(q[:-1],q[1:])-1e-6).any() or (curve.c>np.maximum(q[:-1],q[1:])+1e-6).any():
+        raise ValueError('planner derivatives would overshoot segment joint positions')
+    v_bound=np.max(np.abs(velocity.c),axis=(0,1))
+    a_bound=np.max(np.abs(acceleration.c),axis=(0,1))
+    tcp_peak={s:0. for s in ('left','right')}
+    sample_count=0
+    for i,(t0,t1) in enumerate(zip(times,times[1:])):
+        # At least 10 samples per segment, and <= 0.01 rad joint travel per
+        # sample interval based on the full segment derivative bound.
+        travel=float(np.max(np.abs(velocity.c[:,i,:])))*(t1-t0)
+        count=max(10,math.ceil(travel/.01))
+        if count>10000:raise ValueError('invalid or excessively coarse planned segment')
+        grid=np.linspace(t0,t1,count+1)
+        qs=curve(grid);vs=velocity(grid);sample_count+=len(grid)
+        for side,sl in (('left',slice(0,6)),('right',slice(6,12))):
+            kin,tcp=models[side]
+            if not np.any(vs[:,sl]):continue
+            for angles,speed in zip(qs[:,sl],vs[:,sl]):
+                tcp_peak[side]=max(tcp_peak[side],float(np.linalg.norm(kin.tcp_jacobian(angles,tcp)@speed)))
+    scale=max(1.,SPEED_MARGIN*float(np.max(v_bound/joint_limits)),
+              math.sqrt(SPEED_MARGIN*float(np.max(a_bound))/max_joint_acceleration),
+              SPEED_MARGIN*max(tcp_peak.values())/max_tcp_speed)
+    # Uniform time scaling preserves the polynomial shape and C2 continuity.
+    result=(times*scale+.2,q,v/scale,a/(scale*scale))
+    diagnostics={'interpolation':'quintic','time_scale':scale,'duration_s':float(result[0][-1]),
+                 'tcp_speed_limit_m_s':max_tcp_speed,'joint_speed_limit_rad_s':max_joint_speed,
+                 'joint_acceleration_limit_rad_s2':max_joint_acceleration,
+                 'joint_speed_bound_rad_s':float(np.max(v_bound))/scale,
+                 'joint_acceleration_bound_rad_s2':float(np.max(a_bound))/(scale*scale),
+                 'sampled_tcp_peak_m_s':{s:p/scale for s,p in tcp_peak.items()},
+                 'tcp_sample_count':sample_count,'speed_margin':SPEED_MARGIN,
+                 'nonzero_velocity_waypoints':int(np.count_nonzero(np.any(np.abs(v[1:-1])>1e-8,axis=1)))}
+    return (*result,diagnostics)
