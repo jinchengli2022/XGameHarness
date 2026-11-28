@@ -21,7 +21,7 @@ DEFAULTS = {
     "control_dt": 0.005,
     "interpolate_multiplier": 7,
     "posebridge": DEFAULT_POSEBRIDGE,
-    "case1": None,  # Host-only geometry; validated by the Agent Case 1 entrypoint.
+    "case1": None,  # Ignored legacy field; retained only to read existing local configurations.
 }
 
 

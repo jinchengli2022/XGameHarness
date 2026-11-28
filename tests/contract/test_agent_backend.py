@@ -32,6 +32,8 @@ class BackendTests(unittest.TestCase):
         self.backend.robot = SimpleNamespace(spin=Mock(), check_body=Mock(return_value=self.state),
             check_idle=Mock(), stop_home=Mock(return_value=[]), active=False, enable_test=Mock(), close=Mock())
         self.backend.gripper = SimpleNamespace(pending=False, stop=Mock(), cleanup=Mock(return_value={}))
+        self.backend.grippers = {'left': self.backend.gripper}
+        self.backend.selected_arm = 'left'
         self.backend.enabled = False
         self.backend.load_may_be_held = False
         self.backend.observation = None
@@ -102,21 +104,11 @@ class BackendTests(unittest.TestCase):
         self.backend.enable = Mock()
         self.backend.gripper.execute = Mock(side_effect=RuntimeError('lost feedback'))
         with self.assertRaises(RuntimeError):
-            self.backend.gripper_command({'command': 'close'})
+            self.backend.gripper_command({'arm': 'left', 'command': 'close'})
         self.assertTrue(self.backend.load_may_be_held)
         with self.assertRaises(CapabilityError):
             self.backend.close()
         self.backend.gripper.cleanup.assert_not_called()
-
-    def test_task_record_write_failure_cannot_prevent_hardware_stop(self):
-        self.backend.enabled = True
-        self.backend.case1 = {'state': 'executing'}
-        with patch('bright2.capabilities.task.save', side_effect=OSError('disk full')):
-            stopped = self.backend.stop()
-        self.backend.robot.stop_home.assert_called_once()
-        self.assertTrue(stopped['idle_confirmed'])
-        self.assertEqual(stopped['task_persistence_error'], 'OSError')
-        self.assertEqual(self.backend.case1['state'], 'blocked')
 
     def test_next_motion_reenables_after_home_even_if_session_enabled_before(self):
         self.backend.enabled = True

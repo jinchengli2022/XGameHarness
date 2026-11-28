@@ -59,7 +59,7 @@ class EngineTests(unittest.TestCase):
         self.backend = FakeBackend()
         self.engine = Engine(self.backend, allow_motion=True, clock=lambda: self.now)
     def plan(self):
-        result = self.engine.dispatch(request('motion.plan_jog', {'key': 'r'}))
+        result = self.engine.dispatch(request('motion.plan_jog', {'arm': 'left', 'key': 'r'}))
         self.assertEqual(result['status'], 'planned')
         return result['data']['plan_id']
     def execute(self, token):
@@ -85,7 +85,7 @@ class EngineTests(unittest.TestCase):
         old = self.plan(); self.plan()
         self.assertEqual(self.execute(old)['error']['code'], 'PLAN_INVALID')
         old = self.plan()
-        result = self.engine.dispatch(request('gripper.command', {'command': 'close'}, execute=True))
+        result = self.engine.dispatch(request('gripper.command', {'arm': 'left', 'command': 'close'}, execute=True))
         self.assertEqual(result['status'], 'unknown')
         self.assertFalse(result['data']['grasp_confirmed'])
         self.assertEqual(self.execute(old)['error']['code'], 'PLAN_INVALID')
@@ -104,7 +104,7 @@ class EngineTests(unittest.TestCase):
         self.assertTrue(result['executed'])
         self.assertTrue(result['data']['stop']['idle_confirmed'])
         self.assertEqual(self.backend.stops, 1)
-        self.assertEqual(self.engine.dispatch(request('motion.plan_jog', {'key': 'r'}))['error']['code'], 'SESSION_FAULT')
+        self.assertEqual(self.engine.dispatch(request('motion.plan_jog', {'arm': 'left', 'key': 'r'}))['error']['code'], 'SESSION_FAULT')
 
     def test_failed_stop_never_reports_confirmed(self):
         self.backend.fail_stop = True
@@ -114,14 +114,14 @@ class EngineTests(unittest.TestCase):
 
     def test_pending_perception_prevents_motion_without_tearing_down_hold(self):
         self.engine.dispatch(request('_perception.begin'))
-        result = self.engine.dispatch(request('gripper.command', {'command': 'open'}, execute=True))
+        result = self.engine.dispatch(request('gripper.command', {'arm': 'left', 'command': 'open'}, execute=True))
         self.assertEqual(result['error']['code'], 'OBSERVATION_PENDING')
         self.assertEqual(self.backend.stops, 0)
         self.engine.dispatch(request('_perception.abort'))
         self.plan()
 
     def test_close_with_possible_load_requires_support_and_never_homes(self):
-        self.engine.dispatch(request('gripper.command', {'command': 'close'}, execute=True))
+        self.engine.dispatch(request('gripper.command', {'arm': 'left', 'command': 'close'}, execute=True))
         result = self.engine.dispatch(request('session.close'))
         self.assertEqual(result['error']['code'], 'OBJECT_SUPPORT_REQUIRED')
         self.assertEqual(self.backend.closes, 0)
@@ -157,7 +157,7 @@ class ServerTests(unittest.TestCase):
     def tearDown(self): self.temp.cleanup()
 
     def test_duplicate_request_and_conflicting_id_never_execute_twice(self):
-        plan = request('motion.plan_jog', {'key': 'r'}, identifier='plan')
+        plan = request('motion.plan_jog', {'arm': 'left', 'key': 'r'}, identifier='plan')
         self.assertEqual(self.server.submit(plan)['status'], 'running')
         self.server.cycle()
         result = self.server.submit(plan)
@@ -173,8 +173,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual((Path(self.temp.name) / 'requests/move.json').stat().st_mode & 0o777, 0o600)
 
     def test_busy_does_not_queue_next_command_and_stop_cancels_pending(self):
-        first = request('motion.plan_jog', {'key': 'r'}, identifier='first')
-        second = request('motion.plan_jog', {'key': 'r'}, identifier='second')
+        first = request('motion.plan_jog', {'arm': 'left', 'key': 'r'}, identifier='first')
+        second = request('motion.plan_jog', {'arm': 'left', 'key': 'r'}, identifier='second')
         self.server.submit(first)
         self.assertEqual(self.server.submit(second)['error']['code'], 'BUSY')
         self.assertIsNone(self.server.lookup('second'))
@@ -204,7 +204,7 @@ class ServerTests(unittest.TestCase):
             if self.cancel.is_set(): raise RuntimeError('cooperative stop')
             raise RuntimeError('test timed out before stop')
         self.backend.execute = execute
-        self.server.submit(request('motion.plan_jog', {'key': 'r'}, identifier='plan'))
+        self.server.submit(request('motion.plan_jog', {'arm': 'left', 'key': 'r'}, identifier='plan'))
         self.server.cycle()
         token = self.server.lookup('plan')['result']['data']['plan_id']
         self.server.submit(request('motion.execute', {'plan_id': token}, identifier='move', execute=True))

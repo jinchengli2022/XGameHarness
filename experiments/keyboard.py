@@ -18,7 +18,7 @@ from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.frames import rigid
 from bright2.core.motion.reciprocate import base_to_arm
 from bright2.core.motion.shake import horizontal_geometry
-from bright2.adapters.ex001.gripper import LeftGripper
+from bright2.adapters.ex001.gripper import Gripper
 from bright2.adapters.ex001.gripper import TARGETS as GRIPPER_KEYS
 import bright2.adapters.ex001.held_shake as keyboard_shake
 import bright2.core.motion.shake as wrist_shake
@@ -167,13 +167,13 @@ def run(args):
     signals = {s: signal.signal(s, interrupted) for s in (signal.SIGTERM, signal.SIGHUP)}
     robot = None; gripper = None; enabled = False; result = 0
     try:
-        robot = KeyboardRobot(); gripper = LeftGripper(robot); xml = robot.description()
+        robot = KeyboardRobot(); gripper = Gripper(robot); xml = robot.description()
         (args.output / 'robot.urdf').write_text(xml)
         deadline = time.monotonic() + 10
         while (not robot.messages['joints'] or robot.mode is None) and time.monotonic() < deadline: robot.spin()
         initial = robot.check_body(); robot.check_idle()
         names = {j.get('name') for j in ET.fromstring(xml).findall('joint')}
-        robot.right_hold = {n: initial[n] for n in ARM_NAMES[6:]}
+        robot.stationary_arm_hold = {n: initial[n] for n in ARM_NAMES[6:]}
         robot.guard = True
         models = {s: (ArmKinematics(xml, s), rigid(solution['pairs'][s]['robot_mapping_candidate']['T_link6_tcp_assumed'])) for s in ('left', 'right')}
         base_arm = base_to_arm(xml, 'left', initial)

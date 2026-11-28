@@ -1,14 +1,14 @@
 """robot capability contracts and implementations; imports stay side-effect free."""
 
 CAPABILITIES = [{'name': 'robot.state',
-  'description': '读取模式、关节、TCP、夹爪及会话状态',
+  'description': '读取模式、关节、双臂 TCP、双夹爪及当前选臂状态',
   'implementation': 'available',
   'effect': 'read',
   'handler': 'session',
   'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
-  'source': 'keyboard_arm.KeyboardRobot / left_gripper.LeftGripper',
+  'source': 'adapters.ex001.context.RosBackend / adapters.ex001.gripper.Gripper',
   'success_checks': ['fresh joint/mode/gripper feedback', 'body and inactive-joint hold'],
   'limitations': [],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]

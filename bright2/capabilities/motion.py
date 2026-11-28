@@ -1,19 +1,19 @@
 """motion capability contracts and implementations; imports stay side-effect free."""
 
 CAPABILITIES = [{'name': 'motion.plan_target',
-  'description': '规划左夹爪 TCP 到 left_neutral 绝对点',
+  'description': '规划所选机械臂 TCP 到对应 neutral 绝对点',
   'implementation': 'available',
   'effect': 'plan',
   'handler': 'session',
   'input_schema': {'type': 'object',
-                   'properties': {'position_m': {'type': 'array',
+                   'properties': {'arm': {'type': 'string', 'enum': ['left', 'right']}, 'position_m': {'type': 'array',
                                                  'items': {'type': 'number'},
                                                  'minItems': 3,
                                                  'maxItems': 3},
-                                  'frame': {'type': 'string', 'enum': ['left_neutral']},
+                                  'frame': {'type': 'string', 'enum': ['left_neutral', 'right_neutral']},
                                   'orientation': {'type': 'string', 'enum': ['auto', 'keep']},
                                   'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
-                   'required': ['position_m', 'frame', 'calibration_id'],
+                   'required': ['arm', 'position_m', 'frame', 'calibration_id'],
                    'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
@@ -25,16 +25,16 @@ CAPABILITIES = [{'name': 'motion.plan_target',
                   'not a straight Cartesian path; table/cup may be absent from collision scene'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'},
  {'name': 'motion.plan_jog',
-  'description': '规划左臂一个小步平移或一个关节点动',
+  'description': '规划所选机械臂一个小步平移或一个关节点动',
   'implementation': 'available',
   'effect': 'plan',
   'handler': 'session',
   'input_schema': {'type': 'object',
-                   'properties': {'key': {'type': 'string', 'enum': ['w', 's', 'a', 'd', 'r', 'f', '[', ']']},
+                   'properties': {'arm': {'type': 'string', 'enum': ['left', 'right']}, 'key': {'type': 'string', 'enum': ['w', 's', 'a', 'd', 'r', 'f', '[', ']']},
                                   'joint': {'type': 'integer', 'minimum': 1, 'maximum': 6},
                                   'step_mm': {'type': 'number', 'minimum': 1, 'maximum': 10},
                                   'joint_deg': {'type': 'number', 'minimum': 0.2, 'maximum': 2}},
-                   'required': ['key'],
+                   'required': ['arm', 'key'],
                    'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
@@ -43,15 +43,15 @@ CAPABILITIES = [{'name': 'motion.plan_target',
   'limitations': ['translation axes are base_link; not camera or measured tabletop axes'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'},
  {'name': 'motion.plan_wrist_shake',
-  'description': '规划会话内左 J5 摇动；复用现有共享参数',
+  'description': '规划会话内所选机械臂 J5 摇动；复用现有共享参数',
   'implementation': 'available',
   'effect': 'plan',
   'handler': 'session',
   'input_schema': {'type': 'object',
-                   'properties': {'amplitude_deg': {'type': 'number', 'minimum': 1, 'maximum': 20},
+                   'properties': {'arm': {'type': 'string', 'enum': ['left', 'right']}, 'amplitude_deg': {'type': 'number', 'minimum': 1, 'maximum': 20},
                                   'frequency_hz': {'type': 'number', 'minimum': 0.2, 'maximum': 1.5},
                                   'cycles': {'type': 'integer', 'minimum': 2, 'maximum': 8}},
-                   'required': [],
+                   'required': ['arm'],
                    'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
@@ -96,17 +96,17 @@ CAPABILITIES = [{'name': 'motion.plan_target',
                   'request ID is required; query after transport uncertainty'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'},
  {'name': 'motion.plan_linear',
-  'description': '沿 base_link 或 left_neutral 指定方向保持姿态直线运动',
+  'description': '沿 base_link 或所选机械臂 neutral 指定方向保持姿态直线运动',
   'implementation': 'available', 'effect': 'plan', 'handler': 'session',
-  'input_schema': {'type': 'object', 'properties': {
-      'frame': {'type': 'string', 'enum': ['base_link', 'left_neutral']},
+  'input_schema': {'type': 'object', 'properties': {'arm': {'type': 'string', 'enum': ['left', 'right']},
+      'frame': {'type': 'string', 'enum': ['base_link', 'left_neutral', 'right_neutral']},
       'delta_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3},
       'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
-      'required': ['frame', 'delta_m', 'calibration_id'], 'additionalProperties': False},
+      'required': ['arm', 'frame', 'delta_m', 'calibration_id'], 'additionalProperties': False},
   'requires_session': True, 'requires_execute': False, 'source': 'core.motion.cartesian.plan_pose',
   'success_checks': ['same-session calibration; explicit displacement frame',
       'fixed-pose local IK, native planner and retimed spline line checks', 'live FK path monitoring'],
-  'limitations': ['empty-hand standalone test only; held cup must use Case 1 state machine',
+  'limitations': ['generic fixed-orientation translation; caller assesses grasp and environment from images',
       'no surveyed tabletop or edge check; no force/contact control'],
   'validation': 'offline_tests; physical acceptance pending: docs/STATUS.md'},
  {'name': 'legacy.two_joint_shake',
@@ -189,41 +189,44 @@ def plan(self, name, args):
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
     self.check_calibration()
+    side = 'both' if name == 'motion.plan_home' else args['arm']
+    if side != 'both':
+        if 'frame' in args and args['frame'] not in ('base_link', side+'_neutral'):
+            raise CapabilityError('ARM_FRAME_MISMATCH', 'frame must match the selected arm')
+        self.select_arm(side)
     start = self.current()
     grip = self.gripper.state()["position_rad"]
     if name == "motion.plan_linear":
         import numpy as np
         from bright2.core.motion.cartesian import plan_pose
-        if self.load_may_be_held:
-            raise CapabilityError('LOAD_NOT_RELEASED', 'Standalone linear test requires empty hands; use Case 1 for a held cup')
         if args['calibration_id'] != self.calibration_id:
             raise CapabilityError('CALIBRATION_MISMATCH', 'Use this session calibration_id')
         self.check_calibrated_body(start)
-        kin, tcp = self.models['left']
+        kin, tcp = self.models[self.selected_arm]
         initial = self.base_arm @ kin.fk([start[n] for n in kin.names]) @ tcp
         target = initial.copy()
         frame_base = np.eye(4) if args['frame'] == 'base_link' else self.base_arm @ kin.zero
         delta = np.asarray(args['delta_m'])
-        if not .001 <= np.linalg.norm(delta) <= .02:
-            raise CapabilityError('INVALID_INPUT', 'Standalone empty-hand linear trial displacement must be 1..20 mm')
+        if not np.isfinite(delta).all() or np.linalg.norm(delta) < .000001:
+            raise CapabilityError('INVALID_INPUT', 'Linear displacement must be finite and nonzero')
         target[:3, 3] += frame_base[:3, :3] @ delta
-        trajectory, goal, end, info = plan_pose(self.robot, self.models, self.base_arm, start, target)
+        trajectory, goal, end, info = plan_pose(self.robot, self.models, self.base_arm, start, target, arm=side)
         info.update(frame=args['frame'], displacement_m=args['delta_m'])
     elif name == "motion.plan_target":
         if args["calibration_id"] != self.calibration_id:
             raise CapabilityError("CALIBRATION_MISMATCH", "Use this session's calibration_id")
         trajectory, goal, end, info = arm.plan_absolute_target(self.robot, self.models, self.base_arm,
-            start, args["position_m"], orientation=args.get("orientation", "auto"))
+            start, args["position_m"], orientation=args.get("orientation", "auto"), arm=side)
     elif name == "motion.plan_jog":
         parameters = SimpleNamespace(step_mm=args.get("step_mm", 5.), joint_deg=args.get("joint_deg", 1.))
         trajectory, goal, end, info = arm.plan_step(self.robot, self.models, self.base_arm, start,
-            args["key"], args.get("joint", 5), parameters)
+            args["key"], args.get("joint", 5), parameters, arm=side)
         info["jog_parameters"] = vars(parameters)
     elif name == "motion.plan_wrist_shake":
         trajectory, info = keyboard_shake.prepare(self.robot, self.models, self.base_arm, start, self.limits,
             args.get("amplitude_deg", wrist_shake.DEFAULT_AMPLITUDE_DEG),
             args.get("frequency_hz", wrist_shake.DEFAULT_FREQUENCY_HZ),
-            args.get("cycles", wrist_shake.DEFAULT_CYCLES), arm.checked_compute)
+            args.get("cycles", wrist_shake.DEFAULT_CYCLES), arm.checked_compute, arm=side)
         goal, end = start, start
     elif name == "motion.plan_home":
         if self.load_may_be_held:
@@ -236,6 +239,7 @@ def plan(self, name, args):
                 "load_declaration": "empty", "home_on_session_exit": False}
     else:
         raise CapabilityError("UNKNOWN_CAPABILITY", "Unsupported motion plan")
+    info["arm"] = side
     self.robot.spin()
     arm.require_same_start(self.robot.check_body(), start)
     from rosidl_runtime_py.convert import message_to_ordereddict
@@ -243,7 +247,7 @@ def plan(self, name, args):
     atomic_json(self.work / artifact, {"capability": name, "summary": info,
         "trajectory": message_to_ordereddict(trajectory), "start": start, "goal": goal,
         "calibration_id": self.calibration_id, "robot_model_id": self.model_id, "joint_limits_id": self.limits_id})
-    return {"kind": name, "trajectory": trajectory, "start": start, "goal": goal, "end": end,
+    return {"kind": name, "arm": side, "trajectory": trajectory, "start": start, "goal": goal, "end": end,
             "summary": info, "gripper_start": grip, "artifact": artifact}
 
 def check_plan(self, plan):
@@ -259,27 +263,19 @@ def check_plan(self, plan):
     from bright2.core.motion.reciprocate import base_to_arm
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
+    self.require_plan_arm(plan)
     self.check_calibration()
     self.robot.spin()
     arm.require_same_start(self.robot.check_body(), plan["start"])
     if abs(self.gripper.state()["position_rad"] - plan["gripper_start"]) > .05:
         raise CapabilityError("GRIPPER_CHANGED", "Gripper moved since planning; inspect and replan")
-    if plan['kind'] == 'case1.step':
-        from bright2.capabilities.task import check_plan as check_case1
-        check_case1(self, plan)
-        if abs(self.gripper.state()['position_rad']-plan['gripper_start']) > .03:
-            raise CapabilityError('GRIPPER_CHANGED', 'Case 1 gripper drift since planning')
-    if plan['kind'] == 'motion.plan_linear' and self.load_may_be_held:
-        raise CapabilityError('LOAD_NOT_RELEASED', 'Standalone linear test requires empty hands')
     if plan["kind"] == "motion.plan_wrist_shake":
         keyboard_shake.require_closed_session(self.robot, self.gripper)
     if plan["kind"] == "motion.plan_home" and self.load_may_be_held:
         raise CapabilityError("LOAD_NOT_RELEASED", "Home cannot follow an unreleased close command")
 
 def execute(self, plan):
-    if plan['kind'] == 'case1.step':
-        from bright2.capabilities.task import execute as execute_case1
-        return execute_case1(self, plan)
+    self.require_plan_arm(plan)
     from types import SimpleNamespace
     import uuid
     import bright2.core.motion.arm as arm
@@ -292,13 +288,13 @@ def execute(self, plan):
     from bright2.core.motion.reciprocate import base_to_arm
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
-    event = {"kind": plan["kind"], "plan_artifact": plan["artifact"]}
+    event = {"arm": plan["arm"], "kind": plan["kind"], "plan_artifact": plan["artifact"]}
     artifact = "executions/" + uuid.uuid4().hex + ".json"
     try:
         if plan["kind"] == "motion.plan_home":
             self.enabled = True
             self.robot.guard = False
-            self.robot.right_hold = None
+            self.robot.stationary_arm_hold = None
             def home_event(stage):
                 event["stage"] = stage
                 atomic_json(self.work / artifact, event)
@@ -306,8 +302,8 @@ def execute(self, plan):
             feedback = execute_home(self.robot, stage, home_event)
             self.robot.active = False
             self.robot.body_hold = None
-            self.robot.right_hold = {n: feedback[n] for n in ARM_NAMES[6:]}
-            self.base_arm = base_to_arm(self.xml, "left", feedback)
+            self.robot.stationary_arm_hold = {n: feedback[n] for n in ARM_NAMES if not n.startswith(self.selected_arm+"_")}
+            self.base_arm = base_to_arm(self.xml, self.selected_arm, feedback)
             self.robot.guard = True
             event["feedback"] = {"final_joints": feedback}
         else:
@@ -320,8 +316,10 @@ def execute(self, plan):
                     if plan['kind'] == 'motion.plan_linear':
                         import numpy as np
                         from bright2.core.motion.cartesian import line_check
-                        kin, tcp = self.models['left']
+                        kin, tcp = self.models[self.selected_arm]
                         def monitor(q):
+                            if self.load_may_be_held and abs(self.gripper.state()['position_rad']-plan['gripper_start']) > .05:
+                                raise RuntimeError('Held gripper drift during linear motion')
                             actual = self.base_arm @ kin.fk([q[n] for n in kin.names]) @ tcp
                             line_check(actual, np.array(plan['summary']['start_tcp_base']),
                                        np.array(plan['summary']['target_tcp_base']), tolerance=.003, angle_deg=1.)
@@ -339,7 +337,7 @@ def execute(self, plan):
         self.refresh_state()
         event["status"] = "motion_complete"
         feedback = event.get("feedback", {})
-        return {"artifact": artifact, "motion_complete": True, "task_success": None,
+        return {"arm": plan["arm"], "artifact": artifact, "motion_complete": True, "task_success": None,
                 "grasp_confirmed": False, "feedback": {k: v for k, v in feedback.items() if k not in ("arrival", "samples")}}
     except Exception as exc:
         event.update(status="failed", error=str(exc))

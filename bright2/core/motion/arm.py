@@ -6,7 +6,7 @@ import numpy as np
 from scipy.interpolate import BPoly
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
-from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.constants import ARM_NAMES, require_arm
 from bright2.core.motion.reach import prepare_trajectory
 from bright2.core.motion.constants import TCP_TARGET_TOLERANCE_M
 from bright2.core.motion.constants import TCP_MAX_ORIENTATION_CHANGE_DEG
@@ -32,15 +32,15 @@ def validate_absolute_target(values):
     if values is None: return None
     point = np.asarray(values, dtype=float)
     if point.shape != (3,) or not np.isfinite(point).all():
-        raise ValueError('left_neutral 目标必须是三个有限的米数')
+        raise ValueError('neutral 目标必须是三个有限的米数')
     return point
 
 
-def make_absolute_goal(models, base_arm, start, values, orientation='auto', shake_amplitude=None):
-    """Explicit left_neutral TCP point; never interpret it as head/base/link6."""
+def make_absolute_goal(models, base_arm, start, values, orientation='auto', shake_amplitude=None, *, arm='left'):
+    """Explicit selected-arm neutral TCP point; never interpret it as head/base/link6."""
     point = validate_absolute_target(values)
-    if point is None: raise ValueError('未设置 --target-left-neutral X Y Z')
-    kin, tcp = models['left']; q = np.array([start[n] for n in kin.names])
+    if point is None: raise ValueError('未设置 neutral TCP 目标 X Y Z')
+    kin, tcp = models[require_arm(arm)]; q = np.array([start[n] for n in kin.names])
     reference = base_arm @ kin.fk(q) @ tcp
     desired = reference.copy()
     desired[:3, 3] = (base_arm @ kin.zero @ np.r_[point, 1.])[:3]
@@ -55,7 +55,7 @@ def make_absolute_goal(models, base_arm, start, values, orientation='auto', shak
     else:
         raise ValueError('target-orientation 必须是 auto 或 keep')
     goal = dict(zip(kin.names, angles.tolist()))
-    return goal, {'kind': 'absolute_target', 'frame': 'left_neutral', 'target_point': 'TCP center',
+    return goal, {'kind': 'absolute_target', 'arm': arm, 'frame': arm+'_neutral', 'target_point': 'TCP center',
                   'input_xyz_m': point.tolist(), 'offset_m': [0., 0., 0.],
                   'start_tcp_base': reference.tolist(), 'target_tcp_base': desired.tolist(),
                   'ik_endpoint_tcp_base': (base_arm @ kin.fk(angles) @ tcp).tolist(), 'ik': quality,
@@ -68,9 +68,9 @@ def make_absolute_goal(models, base_arm, start, values, orientation='auto', shak
                   'arrival_orientation_limit_deg': orientation_tolerance}
 
 
-def plan_absolute_target(robot: ArmPlanner, models, base_arm, state, values, orientation='auto', shake_amplitude=None):
-    goal, info = checked_compute(robot, lambda: make_absolute_goal(models, base_arm, state, values, orientation, shake_amplitude))
-    source = robot.plan('left_arm', state, goal)
+def plan_absolute_target(robot: ArmPlanner, models, base_arm, state, values, orientation='auto', shake_amplitude=None, *, arm='left'):
+    goal, info = checked_compute(robot, lambda: make_absolute_goal(models, base_arm, state, values, orientation, shake_amplitude, arm=arm))
+    source = robot.plan(require_arm(arm)+'_arm', state, goal)
     metrics = {}
     trajectory = checked_compute(robot, lambda: prepare_trajectory(source, state, goal, models,
         max_tcp_speed=.02, max_joint_speed=.10, diagnostics=metrics))
@@ -85,15 +85,15 @@ def require_same_start(current, start):
         raise RuntimeError('规划后机械臂位置变化，停止；请重新启动以重新采样')
 
 
-def make_goal(models, base_arm, start, key, joint, step_mm, joint_deg):
+def make_goal(models, base_arm, start, key, joint, step_mm, joint_deg, *, arm='left'):
     """Local IK only: no distant solution branch for a small Cartesian jog."""
     validate_steps(step_mm, joint_deg)
     if joint not in range(1, 7):
         raise ValueError('joint must be 1..6')
-    kin, tcp = models['left']
+    kin, tcp = models[require_arm(arm)]
     q = np.array([start[n] for n in kin.names])
     reference = kin.fk(q) @ tcp
-    info = {'key': key, 'joint': joint, 'start_tcp_base': (base_arm @ reference).tolist()}
+    info = {'arm': arm, 'key': key, 'joint': joint, 'start_tcp_base': (base_arm @ reference).tolist()}
     if key in JOINT_KEYS:
         target = q.copy(); target[joint - 1] += JOINT_KEYS[key] * math.radians(joint_deg)
         info['kind'] = 'joint'
@@ -136,7 +136,7 @@ def inspect_jog(trajectory, models, base_arm, start, info):
     initial = np.array([start[n] for n in ARM_NAMES])
     if np.max(abs(curve.c - initial)) > .105:
         raise ValueError('规划绕行超过单步关节范围，拒绝执行')
-    kin, tcp = models['left']
+    kin, tcp = models[require_arm(info.get('arm', 'left'))]
     reference = np.array(info['start_tcp_base'])
     target = np.array(info['target_tcp_base'])
     # Bound each interval to <= 0.005 rad of possible travel; sample TCP path.
@@ -146,7 +146,7 @@ def inspect_jog(trajectory, models, base_arm, start, info):
         if count > 10000:
             raise ValueError('规划采样范围过大')
         for values in curve(np.linspace(lo, hi, count+1)):
-            pose = base_arm @ kin.fk(values[:6]) @ tcp
+            pose = base_arm @ kin.fk(values[[ARM_NAMES.index(n) for n in kin.names]]) @ tcp
             if info['kind'] == 'translation':
                 delta = np.array(info['displacement_base_m']); length = np.linalg.norm(delta)
                 change = pose[:3, 3] - reference[:3, 3]
@@ -187,7 +187,7 @@ class ArrivalNotReached(RuntimeError):
 
 
 def arrival_sample(models, base_arm, goal, info, state):
-    kin, tcp = models['left']; target = np.array(info['target_tcp_base'])
+    kin, tcp = models[require_arm(info.get('arm', 'left'))]; target = np.array(info['target_tcp_base'])
     actual = base_arm @ kin.fk([state[n] for n in kin.names]) @ tcp
     error_vector = actual[:3, 3] - target[:3, 3]
     joint_errors = {n: float(state[n] - goal[n]) for n in goal}
@@ -216,7 +216,7 @@ def wait_arrival(robot, models, base_arm, goal, info, step_mm, joint_deg):
         sample = arrival_sample(models, base_arm, goal, info, state)
         axis_limit = info.get('arrival_axis_tilt_limit_deg')
         if axis_limit is not None:
-            kin = models['left'][0]
+            kin = models[require_arm(info.get('arm', 'left'))][0]
             axis = target_orientation.axis_direction(kin, base_arm, np.array([state[n] for n in kin.names]))
             sample['axis_tilt_deg'] = math.degrees(math.acos(float(np.clip(abs(axis[2]), 0., 1.))))
         now = time.monotonic(); sample['elapsed_s'] = now - began
@@ -237,9 +237,9 @@ def wait_arrival(robot, models, base_arm, goal, info, step_mm, joint_deg):
     raise ArrivalNotReached(feedback)
 
 
-def plan_step(robot: ArmPlanner, models, base_arm, state, key, joint, args):
-    goal, info = checked_compute(robot, lambda: make_goal(models, base_arm, state, key, joint, args.step_mm, args.joint_deg))
-    source = robot.plan('left_arm', state, goal)
+def plan_step(robot: ArmPlanner, models, base_arm, state, key, joint, args, *, arm='left'):
+    goal, info = checked_compute(robot, lambda: make_goal(models, base_arm, state, key, joint, args.step_mm, args.joint_deg, arm=arm))
+    source = robot.plan(require_arm(arm)+'_arm', state, goal)
     metrics = {}
     trajectory = checked_compute(robot, lambda: prepare_trajectory(source, state, goal, models,
         max_tcp_speed=.02, max_joint_speed=.10, diagnostics=metrics))

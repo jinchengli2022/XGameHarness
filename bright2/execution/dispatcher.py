@@ -45,7 +45,7 @@ class Engine:
             if internal and request["execute"]:
                 raise CapabilityError("UNEXPECTED_EXECUTE", "Observation protocol never accepts execute")
             check_dispatch(self, name, cap)
-            if name.startswith("motion.plan_") or name in ('task.case1.plan', 'cup.plan_grasp'):
+            if name.startswith("motion.plan_"):
                 # A new planning attempt invalidates the previous plan, even if it fails.
                 self.plans.clear()
                 plan = self.backend.plan(name, args)
@@ -53,21 +53,14 @@ class Engine:
                 return result(request, "planned", data={"plan_id": token, "valid_for_s": PLAN_TTL_S,
                     "state_revision": self.revision, "summary": plan["summary"],
                     "artifact": plan.get("artifact")}, checks={"planning": "passed", "task": "unknown"})
-            if name in ("motion.execute", "task.case1.execute", "cup.grasp", "cup.cover_die", "cup.reveal", "cup.place"):
+            if name == "motion.execute":
                 plan = self.plans.consume(args["plan_id"], self.revision)
-                if plan.get('kind') == 'case1.step':
-                    if name not in ('task.case1.execute', plan['executor']):
-                        raise CapabilityError('WRONG_PLAN_EXECUTOR', 'Use task.case1.execute or the executor named in this plan')
-                elif name != 'motion.execute':
-                    raise CapabilityError('WRONG_PLAN_EXECUTOR', 'This is not a Case 1 plan')
                 self.backend.check_plan(plan)
                 self.plans.clear()
                 self.revision += 1
                 executed = True  # Effects may begin, including hardware enable, before a trajectory is accepted.
                 data = self.backend.execute(plan)
                 checks = {"motion": "passed", "task": "unknown"}
-                if plan.get('kind') == 'case1.step' and 'gripper_command' in plan:
-                    checks = {'gripper_command': 'completed', 'grasp': 'unknown', 'task': 'unknown'}
                 return result(request, data.pop("result_status", "succeeded"), data=data, executed=True,
                               checks=checks)
             if name == "gripper.command":
@@ -83,15 +76,11 @@ class Engine:
                 self.closed = True
                 self.plans.clear()
                 return result(request, data=data, executed=data.get("control_changed", False))
-            if name in ("_perception.begin", 'task.case1.preview') or (cap and cap['effect'] == 'state'):
+            if name == "_perception.begin" or (cap and cap['effect'] == 'state'):
                 self.plans.clear()
             data = self.backend.read(name, args)
             status = data.pop("result_status", "observed")
             checks = {"task": "unknown"}
-            if name in ('task.case1.status', 'task.case1.confirm', 'grasp.verify'):
-                if data.get('operator_check'): checks['operator_checkpoint'] = data['operator_check']
-                if data.get('state') == 'complete' and data.get('task_success'):
-                    checks['task'] = 'passed_with_operator_evidence'
             return result(request, status, data=data, checks=checks)
         except CapabilityError as exc:
             if executed:

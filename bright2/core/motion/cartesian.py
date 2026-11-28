@@ -11,7 +11,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from bright2.core.frames import rigid
 from bright2.core.motion.arm import checked_compute
-from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.constants import ARM_NAMES, require_arm
 from bright2.core.motion.reach import prepare_trajectory
 from bright2.core.motion.reciprocate import arrays
 
@@ -48,20 +48,20 @@ def line_check(actual, start, target, *, tolerance=.001, angle_deg=.75):
     return along
 
 
-def sample_poses(trajectory, models, base_arm):
+def sample_poses(trajectory, models, base_arm, *, arm='left'):
     t, q, v, a = arrays(trajectory)
     curve = BPoly.from_derivatives(t, np.stack((q, v, a), axis=1)); speed = curve.derivative()
-    kin, tcp = models['left']
+    kin, tcp = models[require_arm(arm)]
     for i, (lo, hi) in enumerate(zip(t, t[1:])):
         count = max(10, math.ceil(float(np.max(abs(speed.c[:, i])))*(hi-lo)/.003))
         if count > 10000: raise ValueError("Excessively coarse Cartesian trajectory")
         for values in curve(np.linspace(lo, hi, count+1)):
-            yield base_arm @ kin.fk(values[:6]) @ tcp
+            yield base_arm @ kin.fk(values[[ARM_NAMES.index(n) for n in kin.names]]) @ tcp
 
 
-def inspect(trajectory, models, base_arm, start_pose, target, *, linear, pose_check=None):
+def inspect(trajectory, models, base_arm, start_pose, target, *, linear, pose_check=None, arm='left'):
     count = 0; previous = -math.inf
-    for pose in sample_poses(trajectory, models, base_arm):
+    for pose in sample_poses(trajectory, models, base_arm, arm=arm):
         count += 1
         if linear:
             along = line_check(pose, start_pose, target)
@@ -71,8 +71,8 @@ def inspect(trajectory, models, base_arm, start_pose, target, *, linear, pose_ch
     return count
 
 
-def plan_pose(robot, models, base_arm, start, target_base, *, linear=True, pose_check=None):
-    kin, tcp = models['left']; target = rigid(target_base)
+def plan_pose(robot, models, base_arm, start, target_base, *, linear=True, pose_check=None, arm='left'):
+    kin, tcp = models[require_arm(arm)]; target = rigid(target_base)
     seed = np.array([start[n] for n in kin.names]); initial = base_arm @ kin.fk(seed) @ tcp
     length = float(np.linalg.norm(target[:3, 3]-initial[:3, 3]))
     if length > .65: raise ValueError("Cartesian operation exceeds 650 mm; review staging")
@@ -85,13 +85,13 @@ def plan_pose(robot, models, base_arm, start, target_base, *, linear=True, pose_
         desired[:3, 3] = initial[:3, 3]+(target[:3, 3]-initial[:3, 3])*(i/count)
         angles = checked_compute(robot, lambda: solve_pose(kin, tcp, np.linalg.inv(base_arm) @ desired, seed, local=linear))
         goal = dict(zip(kin.names, angles.tolist()))
-        source = robot.plan('left_arm', state, goal)
+        source = robot.plan(arm+'_arm', state, goal)
         trajectory = checked_compute(robot, lambda: prepare_trajectory(
             source, state, goal, models, max_tcp_speed=.01, max_joint_speed=.08))
         # Inspect each native result and the final stitched spline. No guessed joint interpolation.
         segment_start = base_arm @ kin.fk(seed) @ tcp
         samples += checked_compute(robot, lambda: inspect(trajectory, models, base_arm, segment_start, desired,
-                                                         linear=linear, pose_check=pose_check))
+                                                         linear=linear, pose_check=pose_check, arm=arm))
         if output is None:
             output = copy.deepcopy(trajectory); output.points = []
         t0 = trajectory.points[0].time_from_start
@@ -103,10 +103,10 @@ def plan_pose(robot, models, base_arm, start, target_base, *, linear=True, pose_
             p.time_from_start.sec = ns//1000000000; p.time_from_start.nanosec = ns%1000000000
             output.points.append(p)
         endtime = output.points[-1].time_from_start; elapsed = endtime.sec+endtime.nanosec*1e-9
-        if elapsed > 240: raise ValueError("Case 1 operation exceeds 240 seconds")
+        if elapsed > 240: raise ValueError("Cartesian operation exceeds 240 seconds")
         state.update(goal); seed = angles
-    samples += checked_compute(robot, lambda: inspect(output, models, base_arm, initial, target, linear=linear, pose_check=pose_check))
-    return output, goal, state, {"kind": "absolute_target", "start_tcp_base": initial.tolist(),
+    samples += checked_compute(robot, lambda: inspect(output, models, base_arm, initial, target, linear=linear, pose_check=pose_check, arm=arm))
+    return output, goal, state, {"arm": arm, "kind": "absolute_target", "start_tcp_base": initial.tolist(),
         "target_tcp_base": target.tolist(), "arrival_orientation_limit_deg": .75,
         "arrival_tcp_tolerance_m": .002, "linear": linear, "path_samples": samples,
         "duration_s": elapsed, "tcp_speed_limit_m_s": .01, "joint_speed_limit_rad_s": .08,

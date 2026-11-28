@@ -56,4 +56,9 @@ def capture(self):
             "neutral_feedback": {s: p.tolist() for s, p in snap["poses"].items()},
             "image_artifact": str(directory.relative_to(self.work) / "head.jpg"), "motion_authorized": False}
     atomic_json(directory / "observation.json", data)
+    if not hasattr(self, 'captured_images'): self.captured_images = {}
+    self.captured_images[observation_id] = {'captured_at': time.monotonic(), 'data': data}
+    # Bound the in-memory evidence cache; artifacts remain on disk.
+    if len(self.captured_images) > 32:
+        del self.captured_images[next(iter(self.captured_images))]
     return data

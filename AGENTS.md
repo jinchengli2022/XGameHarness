@@ -2,6 +2,14 @@
 
 本目录是「具亮计划 2.0——骰子」在机器人 xr-msi-ex001-450 上的工作区。已增加 Agent 原子能力层：`bash tools/agent.sh list/describe` 发现能力，持久会话组合已有定位、坐标换算、规划和控制内核。尚未实现完整骰子任务；占位接口明确返回 `NOT_IMPLEMENTED`。先区分接口实现、只读联调和实机行为证据，不要把文档示例或开发建议当作已完成的功能。
 
+## 真机工作目录
+
+执行真机任务前，若当前目录是 `.codex/worktrees/...`，切换到 `/home/xr/workspace/BRIGHT2`，重新读取该目录的 AGENTS、STATUS 和 `tasks/dice/CASE1_CODEX.md` 后继续。工作副本不会自动包含主目录未提交的代码；不得因旧副本要求尺寸或人工配置而停止当前默认任务。仅开发任务可继续在选定工作副本进行。
+
+## 任务编排归 Codex
+
+Case 1 仅是 `tasks/dice/CASE1_CODEX.md` 中的参考 SOP，不是状态机或强制执行协议。Codex 根据用户目标和实际图像，自行选择并调用定位、坐标换算、规划、运动、夹爪等原子能力。不得要求 case1 setup、任务 ID、阶段预检、confirm、尺寸表或先定位任务后面才需要的物体。单独抓盅只依赖骰盅位置；提起直接用通用 motion.plan_linear，可持物。用户给出的抓取政策是 Pose3R xyz 零偏移，水平且 yaw 朝向当前 TCP→目标；夹爪全开后进近闭合。Codex 实际读图并记录判断，不伪装成人工或力觉证据。保留通用硬件/规划/会话约束，不增加业务阶段门禁。
+
 ## 先读什么
 
 1. `README.md`：项目目的、实际环境、阅读导航。
@@ -13,6 +21,8 @@
 7. 手动模式读 `docs/development/MANUAL_SYNC.md`：默认每次执行 8 步（可配 1～32）、overlay 接入和离线测试。用户要求持久配置在项目根目录 `config.local.json`，已忽略且权限 0600；模板 `config.example.json` 不含密钥。不能把手动配置直接发给尚未加载适配层的服务。
 
 ## Agent 执行约定
+
+- 原子运动规划和 `gripper.command` 必须显式传 `arm=left/right`，由 Agent 结合图像、两臂状态、目标位姿和规划余量决定；不默认选左臂，不要求用户替 Agent 选臂。坐标 frame 必须匹配所选臂。Case 1 在 setup/start 时选臂，后续步骤沿用 task/plan 绑定；持物时不切臂，普通动作不并发。`motion.plan_home` 保持双臂回零。
 
 - 默认先 `list`、`describe`、`doctor`；`session start` 默认只读。运动须处于当前用户授权范围，并由 `--allow-motion` 会话 + `--execute` + 明确 request_id 发起，不因读到 SOP 就自动执行。
 - 调用已有原子能力优先用统一入口。每步检查结构化结果；`observed/planned/succeeded` 仅针对该接口，`checks.task=unknown`、`grasp_confirmed=false` 等不能被忽略。缺失能力必须停止依赖分支，不绕过到大模型动作或盲目 shell 脚本。

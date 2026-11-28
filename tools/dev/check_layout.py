@@ -14,7 +14,7 @@ EXPECTED = {
     'bright2/core': 'interfaces.py frames.py calibration.py kinematics.py motion',
     'bright2/adapters': 'ex001 posebridge docker.py wallx',
     'tasks': 'dice',
-    'tasks/dice': 'SOP.md task.json',
+    'tasks/dice': 'SOP.md task.json CASE1_CODEX.md',
     'experiments': 'keyboard.py aruco_reach.py shake calibration',
     'tools': 'agent.sh dev',
     'docs': 'AGENT_API.md CAPABILITIES.md ARCHITECTURE.md STATUS.md development history references',

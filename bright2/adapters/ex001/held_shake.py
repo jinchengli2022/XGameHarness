@@ -1,6 +1,6 @@
-"""In-session left joint-5 trial; does not enable, idle, or command a gripper."""
+"""In-session selected-arm joint-5 trial; does not enable, idle, or command a gripper."""
 import hashlib
-from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.constants import ARM_NAMES, require_arm
 import bright2.core.motion.shake as wrist_shake
 from bright2.adapters.ex001.gripper import CONTROLLER
 
@@ -17,24 +17,25 @@ def load_limits(path):
 def require_closed_session(robot, gripper):
     # A close command is a user intent, not proof of successful grasp.
     if gripper.pending or getattr(gripper, 'last_completed_key', None) != 'c':
-        raise ValueError('请先在本会话按 c 闭合左夹爪，再现场确认夹稳；摇动不会自动夹取')
+        raise ValueError('请先在本会话按 c 闭合所选夹爪，再现场确认夹稳；摇动不会自动夹取')
     robot.check_mode()
-    if robot.controllers().get(CONTROLLER) != 'active':
-        raise RuntimeError('左夹爪控制器未保持 active，拒绝摇动')
+    if robot.controllers().get(getattr(gripper, 'controller', CONTROLLER)) != 'active':
+        raise RuntimeError('所选夹爪控制器未保持 active，拒绝摇动')
     return gripper.state()
 
 
 def prepare(robot, models, base_arm, start, limits, amplitude, frequency, cycles, compute,
-            *, max_velocity=None, max_acceleration=None):
+            *, max_velocity=None, max_acceleration=None, arm='left'):
+    require_arm(arm)
     trajectory, info = wrist_shake.prepare_motion(robot, {s: m[0] for s, m in models.items()},
-        base_arm, start, 'left', limits, amplitude, frequency, cycles,
+        base_arm, start, arm, limits, amplitude, frequency, cycles,
         max_velocity=max_velocity, max_acceleration=max_acceleration, compute=compute)
-    return trajectory, dict(info, scope='loaded_trial_not_physically_validated', grasp_confirmed=False)
+    return trajectory, dict(info, arm=arm, scope='loaded_trial_not_physically_validated', grasp_confirmed=False)
 
 
 def show_preview(info):
     motion = info['motion']
-    joints = ', '.join(wrist_shake.moving_joint_names(motion, 'left'))
+    joints = ', '.join(wrist_shake.moving_joint_names(motion, info.get('arm', 'left')))
     print(f"会话内试摇：{joints} ±{motion['amplitude_deg']:g}°，"
           f"巡航 {motion['actual_cruise_frequency_hz']:.2f} Hz，{motion['cycles']} 次，约 {motion['duration_s']:.1f} 秒。", flush=True)
     print('保持当前闭合目标；不退出、不回零、不自动松爪。带盅负载/抓稳尚未验证，未实现贴桌力控。', flush=True)
@@ -51,7 +52,7 @@ class Feedback:
     def __call__(self, state):
         grip = self.gripper.state()
         if abs(grip['position_rad'] - self.gripper_start) > GRIPPER_DRIFT_LIMIT:
-            raise RuntimeError('摇动期间左夹爪位置变化超过 0.05 rad，停止；可能松动，需现场检查')
+            raise RuntimeError('摇动期间所选夹爪位置变化超过 0.05 rad，停止；可能松动，需现场检查')
         if any(abs(state[n] - self.start[n]) > .015 for n in ARM_NAMES if n not in self.moving):
             raise RuntimeError('摇动期间非活动关节漂移超过 0.015 rad')
         received = self.robot.messages['joints'][-1][0]
@@ -63,15 +64,18 @@ class Feedback:
 
 def execute(robot, gripper, trajectory, start, info, event):
     require_closed_session(robot, gripper)
-    moving = wrist_shake.moving_joint_names(info['motion'], 'left')
+    arm = require_arm(info.get('arm', 'left'))
+    if getattr(gripper, 'arm', 'left') != arm: raise ValueError('Shake plan/gripper arm mismatch')
+    moving = wrist_shake.moving_joint_names(info['motion'], arm)
     observer = Feedback(robot, gripper, start, moving)
     robot.motion_observer = observer
     robot.fixed_step = {n: start[n] for n in ARM_NAMES if n not in moving}
-    if 'right_arm_gripper' in start: robot.fixed_step['right_arm_gripper'] = start['right_arm_gripper']
+    other_gripper = ('right' if arm == 'left' else 'left')+'_arm_gripper'
+    if other_gripper in start: robot.fixed_step[other_gripper] = start[other_gripper]
     try:
         robot.execute(trajectory, start, start)
         robot.spin(); observer(robot.check_body())
-        feedback = wrist_shake.assess_motion(observer.samples, start, 'left', info['motion'])
+        feedback = wrist_shake.assess_motion(observer.samples, start, arm, info['motion'])
         feedback['gripper_start_rad'] = observer.gripper_start
         feedback['gripper_final'] = require_closed_session(robot, gripper)
         event['feedback'] = feedback

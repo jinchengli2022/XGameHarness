@@ -5,16 +5,9 @@
   "sop": "SOP.md",
   "required_capabilities": [
     "motion.plan_linear",
-    "dice.select_white",
     "dice.read_top_face",
-    "cup.plan_grasp",
-    "cup.grasp",
     "cup.upright",
-    "cup.cover_die",
     "cup.shake_on_table",
-    "cup.reveal",
-    "cup.place",
-    "grasp.verify",
     "roll.verify",
     "game.commit_roll",
     "game.decide",
@@ -25,34 +18,31 @@
     "perception.locate_object",
     "frames.transform"
   ],
-  "note": "Requirements only; unavailable checks block dependent steps. No automatic execution.",
+  "note": "Reference task description; not an executable state machine. Codex chooses and composes primitives.",
   "cases": {
     "1": {
-      "executable": true,
-      "mode": "operator_supervised",
+      "mode": "codex_composes_primitives",
       "physical_validation": "pending",
-      "entrypoint": "bash tools/agent.sh case1 --help",
+      "entrypoint": "tasks/dice/CASE1_CODEX.md",
       "required_capabilities": [
         "robot.state",
         "observation.capture",
         "perception.locate_object",
-        "dice.select_white",
-        "cup.plan_grasp",
-        "cup.grasp",
-        "grasp.verify",
-        "cup.cover_die",
+        "frames.transform",
+        "motion.plan_target",
         "motion.plan_linear",
-        "cup.reveal",
-        "cup.place",
-        "task.case1.start",
-        "task.case1.status",
-        "task.case1.plan",
-        "task.case1.execute",
-        "task.case1.confirm",
-        "task.case1.preview"
+        "motion.execute",
+        "gripper.command"
       ],
-      "coordinate_frame": "left_neutral",
-      "vertical_direction": "base_link +Z"
+      "vertical_direction": "base_link +Z",
+      "grasp_policy": "pose_xyz_horizontal",
+      "coordinate_frames": [
+        "left_neutral",
+        "right_neutral"
+      ],
+      "arm_selection": "agent_per_primitive",
+      "sequence": "locate cup → grasp and lift → inspect → locate die → transport/reveal/return",
+      "kind": "reference_sop"
     }
   }
 }

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import bright2.adapters.ex001.gripper as g
 
 
-class LeftGripperTests(unittest.TestCase):
+class GripperTests(unittest.TestCase):
     def test_raw_g_parameters_reject_normalization_wrong_limits_and_auto_home(self):
         values = {'gripper_joint_name': g.JOINT, 'normalize_command': False,
                   'initial_joint_position_enabled': False,
@@ -30,7 +30,7 @@ class LeftGripperTests(unittest.TestCase):
 
     def exercise(self, key, initial, blocked=False, interrupt=False, stale=False):
         now = [0.]; position = [initial]; sent = []; ticks = [0]
-        grip = g.LeftGripper.__new__(g.LeftGripper); grip.pending = False
+        grip = g.Gripper.__new__(g.Gripper); grip.pending = False
         def spin():
             now[0] += .02; ticks[0] += 1
             if interrupt and ticks[0] == 5: raise KeyboardInterrupt('space')
@@ -90,7 +90,7 @@ class LeftGripperTests(unittest.TestCase):
     def test_sender_only_uses_one_scalar_with_range_check(self):
         modules = {n: types.ModuleType(n) for n in ('std_msgs', 'std_msgs.msg')}
         modules['std_msgs.msg'].Float64MultiArray = lambda **kw: types.SimpleNamespace(**kw)
-        sent = []; grip = g.LeftGripper.__new__(g.LeftGripper)
+        sent = []; grip = g.Gripper.__new__(g.Gripper)
         grip.publisher = types.SimpleNamespace(publish=lambda message: sent.append(message.data))
         with patch.dict(sys.modules, modules):
             grip.send(1.526); grip.send(0.)
@@ -115,7 +115,7 @@ class LeftGripperTests(unittest.TestCase):
             return types.SimpleNamespace(ok=True)
         def publisher(kind, topic, depth):
             topics.append(topic); return types.SimpleNamespace(get_subscription_count=lambda: 1)
-        grip = g.LeftGripper.__new__(g.LeftGripper)
+        grip = g.Gripper.__new__(g.Gripper)
         grip.publisher = None; grip.activated_by_us = False
         grip.state = lambda: {'position_rad': 0.}
         grip.robot = types.SimpleNamespace(check_mode=lambda: None, controllers=lambda: dict(states), call=call,

@@ -1,7 +1,7 @@
 {
   "robot.state": {
     "name": "robot.state",
-    "description": "读取模式、关节、TCP、夹爪及会话状态",
+    "description": "读取模式、关节、双臂 TCP、双夹爪及当前选臂状态",
     "implementation": "available",
     "effect": "read",
     "handler": "session",
@@ -13,7 +13,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "keyboard_arm.KeyboardRobot / left_gripper.LeftGripper",
+    "source": "adapters.ex001.context.RosBackend / adapters.ex001.gripper.Gripper",
     "success_checks": [
       "fresh joint/mode/gripper feedback",
       "body and inactive-joint hold"
@@ -164,13 +164,20 @@
   },
   "motion.plan_target": {
     "name": "motion.plan_target",
-    "description": "规划左夹爪 TCP 到 left_neutral 绝对点",
+    "description": "规划所选机械臂 TCP 到对应 neutral 绝对点",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
     "input_schema": {
       "type": "object",
       "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
         "position_m": {
           "type": "array",
           "items": {
@@ -182,7 +189,8 @@
         "frame": {
           "type": "string",
           "enum": [
-            "left_neutral"
+            "left_neutral",
+            "right_neutral"
           ]
         },
         "orientation": {
@@ -198,6 +206,7 @@
         }
       },
       "required": [
+        "arm",
         "position_m",
         "frame",
         "calibration_id"
@@ -220,13 +229,20 @@
   },
   "motion.plan_jog": {
     "name": "motion.plan_jog",
-    "description": "规划左臂一个小步平移或一个关节点动",
+    "description": "规划所选机械臂一个小步平移或一个关节点动",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
     "input_schema": {
       "type": "object",
       "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
         "key": {
           "type": "string",
           "enum": [
@@ -257,6 +273,7 @@
         }
       },
       "required": [
+        "arm",
         "key"
       ],
       "additionalProperties": false
@@ -274,13 +291,20 @@
   },
   "motion.plan_wrist_shake": {
     "name": "motion.plan_wrist_shake",
-    "description": "规划会话内左 J5 摇动；复用现有共享参数",
+    "description": "规划会话内所选机械臂 J5 摇动；复用现有共享参数",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
     "input_schema": {
       "type": "object",
       "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
         "amplitude_deg": {
           "type": "number",
           "minimum": 1,
@@ -297,7 +321,9 @@
           "maximum": 8
         }
       },
-      "required": [],
+      "required": [
+        "arm"
+      ],
       "additionalProperties": false
     },
     "requires_session": true,
@@ -383,18 +409,26 @@
   },
   "motion.plan_linear": {
     "name": "motion.plan_linear",
-    "description": "沿 base_link 或 left_neutral 指定方向保持姿态直线运动",
+    "description": "沿 base_link 或所选机械臂 neutral 指定方向保持姿态直线运动",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
     "input_schema": {
       "type": "object",
       "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
         "frame": {
           "type": "string",
           "enum": [
             "base_link",
-            "left_neutral"
+            "left_neutral",
+            "right_neutral"
           ]
         },
         "delta_m": {
@@ -411,6 +445,7 @@
         }
       },
       "required": [
+        "arm",
         "frame",
         "delta_m",
         "calibration_id"
@@ -426,7 +461,7 @@
       "live FK path monitoring"
     ],
     "limitations": [
-      "empty-hand standalone test only; held cup must use Case 1 state machine",
+      "generic fixed-orientation translation; caller assesses grasp and environment from images",
       "no surveyed tabletop or edge check; no force/contact control"
     ],
     "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
@@ -543,13 +578,20 @@
   },
   "gripper.command": {
     "name": "gripper.command",
-    "description": "左夹爪张开或闭合，保留本会话控制器",
+    "description": "所选左/右夹爪张开或闭合，保留本会话控制器",
     "implementation": "available",
     "effect": "motion",
     "handler": "session",
     "input_schema": {
       "type": "object",
       "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
         "command": {
           "type": "string",
           "enum": [
@@ -559,13 +601,14 @@
         }
       },
       "required": [
+        "arm",
         "command"
       ],
       "additionalProperties": false
     },
     "requires_session": true,
     "requires_execute": true,
-    "source": "left_gripper.LeftGripper.execute",
+    "source": "adapters.ex001.gripper.Gripper.execute",
     "success_checks": [
       "existing controller/feedback checks",
       "body and both arms held"
@@ -668,231 +711,6 @@
     "success_checks": [],
     "limitations": [],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
-  },
-  "cup.plan_grasp": {
-    "name": "cup.plan_grasp",
-    "description": "规划 Case 1 下一个抓盅阶段",
-    "implementation": "available",
-    "effect": "plan",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "scene_unchanged": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "task_id",
-        "operator",
-        "scene_unchanged"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.plan",
-    "success_checks": [
-      "current grasp stage",
-      "session one-use plan"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; explicit human checkpoints",
-      "one stage per call, not an automatic composite motion",
-      "physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "cup.grasp": {
-    "name": "cup.grasp",
-    "description": "执行一个抓盅阶段",
-    "implementation": "available",
-    "effect": "motion",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": true,
-    "source": "capabilities.task.execute",
-    "success_checks": [
-      "plan executor matches current task stage",
-      "live FK constraints; operator verifies physical outcome"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; explicit human checkpoints",
-      "one stage per call, not an automatic composite motion",
-      "physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "cup.cover_die": {
-    "name": "cup.cover_die",
-    "description": "执行一个移到白骰上方/罩骰阶段",
-    "implementation": "available",
-    "effect": "motion",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": true,
-    "source": "capabilities.task.execute",
-    "success_checks": [
-      "plan executor matches current task stage",
-      "live FK constraints; operator verifies physical outcome"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; explicit human checkpoints",
-      "one stage per call, not an automatic composite motion",
-      "physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "cup.reveal": {
-    "name": "cup.reveal",
-    "description": "执行沿桌面法线垂直揭盅",
-    "implementation": "available",
-    "effect": "motion",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": true,
-    "source": "capabilities.task.execute",
-    "success_checks": [
-      "plan executor matches current task stage",
-      "live FK constraints; operator verifies physical outcome"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; explicit human checkpoints",
-      "one stage per call, not an automatic composite motion",
-      "physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "cup.place": {
-    "name": "cup.place",
-    "description": "执行一个回位/放置/释放/撤离阶段",
-    "implementation": "available",
-    "effect": "motion",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": true,
-    "source": "capabilities.task.execute",
-    "success_checks": [
-      "plan executor matches current task stage",
-      "live FK constraints; operator verifies physical outcome"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; explicit human checkpoints",
-      "one stage per call, not an automatic composite motion",
-      "physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "grasp.verify": {
-    "name": "grasp.verify",
-    "description": "记录闭合/提起后的现场人工抓稳确认",
-    "implementation": "available",
-    "effect": "state",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "step": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "check": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "passed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "task_id",
-        "step",
-        "operator",
-        "check",
-        "passed"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.confirm",
-    "success_checks": [
-      "matching close/lift checkpoint",
-      "fresh image and stable feedback"
-    ],
-    "limitations": [
-      "human_operator evidence; no automatic grip sensor",
-      "does not change gripper.command semantics"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
   },
   "cup.upright": {
     "name": "cup.upright",
@@ -1011,47 +829,6 @@
       "缺贴桌和未飞出等过程证据"
     ],
     "validation": "not_implemented"
-  },
-  "dice.select_white": {
-    "name": "dice.select_white",
-    "description": "登记新鲜白骰定位与现场人工身份确认",
-    "implementation": "available",
-    "effect": "state",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "observation_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "white_confirmed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "observation_id",
-        "operator",
-        "white_confirmed"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.dice.select_white",
-    "success_checks": [
-      "fresh same-session white_die observation",
-      "explicit operator identity attestation"
-    ],
-    "limitations": [
-      "human identity evidence; no autonomous colour classifier",
-      "Case 1 single white die only"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
   },
   "game.commit_roll": {
     "name": "game.commit_roll",
@@ -1179,371 +956,5 @@
       "会话请求查询不等于游戏恢复"
     ],
     "validation": "not_implemented"
-  },
-  "task.case1.start": {
-    "name": "task.case1.start",
-    "description": "建立只执行 Case 1 的逐步任务与不可变几何记录",
-    "implementation": "available",
-    "effect": "state",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "calibration_id": {
-          "type": "string",
-          "pattern": "[a-f0-9]{64}"
-        },
-        "horizontal_support_confirmed": {
-          "type": "boolean"
-        },
-        "cup_observation_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "die_observation_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "profile": {
-          "type": "object",
-          "properties": {
-            "T_cup_tcp": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                },
-                "minItems": 4,
-                "maxItems": 4
-              },
-              "minItems": 4,
-              "maxItems": 4
-            },
-            "mouth_center_cup_m": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            },
-            "opening_axis_cup": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            },
-            "die_center_die_m": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            },
-            "pregrasp_offset_neutral_m": {
-              "type": "array",
-              "items": {
-                "type": "number"
-              },
-              "minItems": 3,
-              "maxItems": 3
-            },
-            "cup_inner_radius_m": {
-              "type": "number",
-              "minimum": 0.025,
-              "maximum": 0.06
-            },
-            "cup_outer_radius_m": {
-              "type": "number",
-              "minimum": 0.026,
-              "maximum": 0.075
-            },
-            "cup_inner_height_m": {
-              "type": "number",
-              "minimum": 0.04,
-              "maximum": 0.15
-            },
-            "die_size_m": {
-              "type": "number",
-              "minimum": 0.012,
-              "maximum": 0.025
-            },
-            "tool_radius_m": {
-              "type": "number",
-              "minimum": 0.015,
-              "maximum": 0.1
-            },
-            "lift_m": {
-              "type": "number",
-              "minimum": 0.04,
-              "maximum": 0.2
-            },
-            "margin_m": {
-              "type": "number",
-              "minimum": 0.003,
-              "maximum": 0.015
-            },
-            "position_uncertainty_m": {
-              "type": "number",
-              "minimum": 0.001,
-              "maximum": 0.008
-            }
-          },
-          "required": [
-            "T_cup_tcp",
-            "mouth_center_cup_m",
-            "opening_axis_cup",
-            "die_center_die_m",
-            "pregrasp_offset_neutral_m",
-            "cup_inner_radius_m",
-            "cup_outer_radius_m",
-            "cup_inner_height_m",
-            "die_size_m",
-            "tool_radius_m",
-            "lift_m",
-            "margin_m",
-            "position_uncertainty_m"
-          ],
-          "additionalProperties": false
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "scene_confirmed": {
-          "type": "boolean"
-        },
-        "hands_empty": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "calibration_id",
-        "horizontal_support_confirmed",
-        "cup_observation_id",
-        "die_observation_id",
-        "profile",
-        "operator",
-        "scene_confirmed",
-        "hands_empty"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.start_case1",
-    "success_checks": [
-      "fresh same-session poses",
-      "measured geometry/clearances",
-      "explicit common level support and empty-hand declarations; no hardware effects"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "task.case1.status": {
-    "name": "task.case1.status",
-    "description": "读取 Case 1 阶段、证据和下一步",
-    "implementation": "available",
-    "effect": "read",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "task_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.status",
-    "success_checks": [
-      "session-local persisted checkpoint"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "task.case1.preview": {
-    "name": "task.case1.preview",
-    "description": "只读预检完整 Case 1 路径；不产生可执行计划",
-    "implementation": "available",
-    "effect": "read",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "scene_unchanged": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "task_id",
-        "operator",
-        "scene_unchanged"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.preview",
-    "success_checks": [
-      "all nine arm segments plan successfully before first motion",
-      "native planning and full sampled spline checks; current arm unchanged"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "task.case1.plan": {
-    "name": "task.case1.plan",
-    "description": "只规划下一个 Case 1 原子操作，不执行",
-    "implementation": "available",
-    "effect": "plan",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "scene_unchanged": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "task_id",
-        "operator",
-        "scene_unchanged"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.plan",
-    "success_checks": [
-      "previous operator checkpoint",
-      "fresh scene attestation",
-      "one-use plan; native planner and constrained spline checks"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "task.case1.execute": {
-    "name": "task.case1.execute",
-    "description": "执行一个已检查的 Case 1 计划，等待人工验收",
-    "implementation": "available",
-    "effect": "motion",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "plan_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        }
-      },
-      "required": [
-        "plan_id"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": true,
-    "source": "capabilities.task.execute",
-    "success_checks": [
-      "single-use session plan",
-      "fresh start/gripper state",
-      "live FK path and hold monitoring"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
-  },
-  "task.case1.confirm": {
-    "name": "task.case1.confirm",
-    "description": "记录现场人员对当前步骤的通过或失败确认",
-    "implementation": "available",
-    "effect": "state",
-    "handler": "session",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "task_id": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "step": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "operator": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "check": {
-          "type": "string",
-          "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
-        },
-        "passed": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "task_id",
-        "step",
-        "operator",
-        "check",
-        "passed"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": true,
-    "requires_execute": false,
-    "source": "capabilities.task.confirm",
-    "success_checks": [
-      "exact current step/check",
-      "post-action image and stable feedback",
-      "negative result blocks the task"
-    ],
-    "limitations": [
-      "operator-supervised Case 1 only; no autonomous grasp/contact detection",
-      "no automatic recovery/replay or motion batching; physical acceptance pending"
-    ],
-    "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
   }
 }

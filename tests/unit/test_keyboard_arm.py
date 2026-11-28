@@ -91,7 +91,7 @@ class KeyboardArmTests(unittest.TestCase):
 
     def test_joint_feedback_staleness_and_inactive_drift_abort(self):
         robot = kb.KeyboardRobot.__new__(kb.KeyboardRobot)
-        robot.right_hold = {'right_arm_joint1': 0.}; robot.fixed_step = {'left_arm_joint1': 0.}
+        robot.stationary_arm_hold = {'right_arm_joint1': 0.}; robot.fixed_step = {'left_arm_joint1': 0.}
         for joint in ('right_arm_joint1', 'left_arm_joint1'):
             state = dict(self.start); state[joint] = .016
             with patch.object(kb.HomeRobot, 'check_body', return_value=state):
@@ -278,7 +278,7 @@ class KeyboardArmTests(unittest.TestCase):
             args = types.SimpleNamespace(solution=solution, output=root/'result', execute=execute,
                 step_mm=5., joint_deg=1., joint=5, preview_key=None if execute or target else ']', target_left_neutral=target)
             with patch.dict(sys.modules, modules), patch.object(kb, 'KeyboardRobot', FakeRobot), \
-                patch.object(kb, 'LeftGripper', FakeGripper), \
+                patch.object(kb, 'Gripper', FakeGripper), \
                 patch.object(kb, 'ArmKinematics', side_effect=lambda xml, side: self.models[side][0]), \
                 patch.object(kb, 'base_to_arm', return_value=np.eye(4)), patch.object(kb, 'show_pose'), \
                 patch.object(kb, 'plan_step', side_effect=planned), patch.object(kb, 'terminal', fake_terminal), \

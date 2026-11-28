@@ -1,20 +1,5 @@
-"""Case 1 cup operations consume reviewed session plans, one stage per call."""
-from bright2.contracts import ID, obj, capability
-from bright2.capabilities.task import PLAN_INPUT, CONFIRM_INPUT
-
-LIMITATIONS = ['operator-supervised Case 1 only; explicit human checkpoints',
-              'one stage per call, not an automatic composite motion', 'physical acceptance pending']
-CAPABILITIES = [capability('cup.plan_grasp', '规划 Case 1 下一个抓盅阶段', 'plan', PLAN_INPUT,
-    source='capabilities.task.plan', checks=['current grasp stage', 'session one-use plan'], limitations=LIMITATIONS)]
-for name, description in [('cup.grasp', '执行一个抓盅阶段'), ('cup.cover_die', '执行一个移到白骰上方/罩骰阶段'),
-                          ('cup.reveal', '执行沿桌面法线垂直揭盅'), ('cup.place', '执行一个回位/放置/释放/撤离阶段')]:
-    CAPABILITIES.append(capability(name, description, 'motion', obj({'plan_id': ID}, ['plan_id']),
-        source='capabilities.task.execute', checks=['plan executor matches current task stage',
-            'live FK constraints; operator verifies physical outcome'], limitations=LIMITATIONS))
-CAPABILITIES.append(capability('grasp.verify', '记录闭合/提起后的现场人工抓稳确认', 'state', CONFIRM_INPUT,
-    source='capabilities.task.confirm', checks=['matching close/lift checkpoint', 'fresh image and stable feedback'],
-    limitations=['human_operator evidence; no automatic grip sensor', 'does not change gripper.command semantics']))
-CAPABILITIES += [{'name': 'cup.upright',
+"""Unimplemented cup skills; use generic motion and gripper primitives."""
+CAPABILITIES = [{'name': 'cup.upright',
   'description': '扶正侧倒骰盅',
   'implementation': 'not_implemented',
   'effect': 'motion',
