@@ -6,7 +6,7 @@ from bright2.core.calibration import MARKER_POINTS
 from bright2.core.calibration import estimate_marker
 from bright2.core.calibration import model
 from bright2.core.calibration import pose_delta
-from tools.calibration.inspect import project
+from bright2.core.calibration import project
 from tools.calibration.solve import decode
 from tools.calibration.solve import fit_pair
 from tools.calibration.solve import safe_path

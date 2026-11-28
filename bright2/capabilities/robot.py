@@ -8,7 +8,7 @@ CAPABILITIES = [{'name': 'robot.state',
   'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
   'requires_session': True,
   'requires_execute': False,
-  'source': 'adapters.ex001.context.RosBackend / adapters.ex001.gripper.Gripper',
+  'source': 'bright2.adapters.ex001.context.RosBackend / bright2.adapters.ex001.gripper.Gripper',
   'success_checks': ['fresh joint/mode/gripper feedback', 'body and inactive-joint hold'],
   'limitations': [],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]

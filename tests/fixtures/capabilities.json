@@ -13,7 +13,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "adapters.ex001.context.RosBackend / adapters.ex001.gripper.Gripper",
+    "source": "bright2.adapters.ex001.context.RosBackend / bright2.adapters.ex001.gripper.Gripper",
     "success_checks": [
       "fresh joint/mode/gripper feedback",
       "body and inactive-joint hold"
@@ -150,7 +150,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "coordinate_frames.rigid / calibration/head-camera-pairs-20261127.json",
+    "source": "bright2.core.frames.rigid",
     "success_checks": [
       "exactly one of point_m/pose",
       "matching calibration_id",
@@ -215,7 +215,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "keyboard_arm.plan_absolute_target",
+    "source": "bright2.core.motion.arm.plan_absolute_target",
     "success_checks": [
       "existing IK, MoveIt and retiming checks",
       "single-use plan bound to start state, session and 60s lifetime"
@@ -280,7 +280,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "keyboard_arm.plan_step",
+    "source": "bright2.core.motion.arm.plan_step",
     "success_checks": [
       "existing small-step limits and arrival checks"
     ],
@@ -328,7 +328,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "keyboard_shake.prepare / wrist_shake.prepare_motion",
+    "source": "bright2.adapters.ex001.held_shake.prepare / bright2.core.motion.shake.prepare_motion",
     "success_checks": [
       "existing sweep and derivative limits",
       "execute requires this session's completed close command",
@@ -363,7 +363,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "bright2.core.motion.home.prepare_home / execute_home",
+    "source": "bright2.core.motion.home.prepare_home / bright2.core.motion.home.execute_home",
     "success_checks": [
       "existing project-home interfaces and feedback checks",
       "caller declares empty hands"
@@ -395,7 +395,7 @@
     },
     "requires_session": true,
     "requires_execute": true,
-    "source": "keyboard_arm.wait_arrival / keyboard_shake.execute / desktop_home.execute_home",
+    "source": "bright2.core.motion.arm.wait_arrival / bright2.adapters.ex001.held_shake.execute / bright2.core.motion.home.execute_home",
     "success_checks": [
       "session allow_motion and request execute=true",
       "unchanged start and gripper",
@@ -454,7 +454,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "core.motion.cartesian.plan_pose",
+    "source": "bright2.core.motion.cartesian.plan_pose",
     "success_checks": [
       "same-session calibration; explicit displacement frame",
       "fixed-pose local IK, native planner and retimed spline line checks",
@@ -498,7 +498,7 @@
     },
     "requires_session": true,
     "requires_execute": true,
-    "source": "adapters.ex001.gripper.Gripper.execute",
+    "source": "bright2.adapters.ex001.gripper.Gripper.execute",
     "success_checks": [
       "existing controller/feedback checks",
       "body and both arms held"
@@ -523,7 +523,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "agent.server",
+    "source": "bright2.execution.session.SessionServer.status",
     "success_checks": [],
     "limitations": [],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
@@ -542,7 +542,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "agent.server / backend.stop",
+    "source": "bright2.execution.dispatcher.Engine.stop / bright2.adapters.ex001.context.RosBackend.stop",
     "success_checks": [],
     "limitations": [
       "no automatic open or home",
@@ -568,7 +568,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "agent.backend.close",
+    "source": "bright2.adapters.ex001.context.RosBackend.close",
     "success_checks": [],
     "limitations": [
       "may deactivate this session's gripper controller",
@@ -597,7 +597,7 @@
     },
     "requires_session": true,
     "requires_execute": false,
-    "source": "agent.server",
+    "source": "bright2.execution.session.SessionServer.lookup",
     "success_checks": [],
     "limitations": [],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"

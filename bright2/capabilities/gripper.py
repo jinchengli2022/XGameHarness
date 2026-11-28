@@ -11,7 +11,7 @@ CAPABILITIES = [{'name': 'gripper.command',
                    'additionalProperties': False},
   'requires_session': True,
   'requires_execute': True,
-  'source': 'adapters.ex001.gripper.Gripper.execute',
+  'source': 'bright2.adapters.ex001.gripper.Gripper.execute',
   'success_checks': ['existing controller/feedback checks', 'body and both arms held'],
   'limitations': ['close_not_fully_reached is not grasp success', 'grasp_confirmed always false'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]

@@ -10,7 +10,7 @@ from bright2.core.frames import pose_from_xyzrpy
 from bright2.core.frames import xyzrpy_from_pose
 from bright2.core.calibration import fit_marker
 from bright2.adapters.ex001.frame_capture import capture
-from bright2.adapters.ex001.frame_capture import project
+from bright2.core.calibration import project
 
 """Read-only synchronized camera/frame snapshot and cross-view projection."""
 

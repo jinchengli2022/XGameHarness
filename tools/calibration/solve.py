@@ -19,7 +19,7 @@ from bright2.core.calibration import pose_delta
 from bright2.core.calibration import projection_error
 from bright2.core.calibration import assess
 from bright2.core.frames import rigid
-from bright2.adapters.ex001.frame_capture import project
+from bright2.core.calibration import project
 from bright2.core.calibration import mean_pose
 from bright2.core.calibration import transform
 

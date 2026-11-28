@@ -17,7 +17,7 @@ class ArchitectureTests(unittest.TestCase):
         import importlib.util
         import re
         for path in (ROOT / 'tools/dev').glob('*.sh'):
-            for name in re.findall(r'python3 -m ([A-Za-z0-9_.]+)', path.read_text()):
+            for name in re.findall(r'python3\s+(?:-[uS]\s+)*-m\s+([A-Za-z0-9_.]+)', path.read_text()):
                 self.assertIsNotNone(importlib.util.find_spec(name), (path, name))
 
     def test_public_capability_contract_matches_committed_baseline(self):
@@ -49,5 +49,54 @@ class ArchitectureTests(unittest.TestCase):
         self.assertFalse(any(n.startswith(('task.', 'cup.', 'dice.', 'game.', 'roll.', 'speech.', 'legacy.')) for n in CATALOG))
         self.assertTrue({'motion.plan_linear', 'motion.plan_target', 'motion.execute', 'gripper.command',
                          'robot.state', 'observation.capture', 'perception.locate_object', 'frames.transform'} <= CATALOG.keys())
+
+    def test_internal_import_modules_and_symbols_exist_without_importing_ros(self):
+        modules = {}
+        for folder in ('bright2', 'tools', 'tests'):
+            for path in (ROOT / folder).rglob('*.py'):
+                name = '.'.join(path.relative_to(ROOT).with_suffix('').parts).removesuffix('.__init__')
+                modules[name] = (path, ast.parse(path.read_text()))
+        def symbols(tree):
+            result = set()
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.AsyncFunctionDef)):
+                    result.add(node.name)
+                elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                    result.add(node.id)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    result.update(a.asname or (a.name if isinstance(node, ast.ImportFrom) else a.name.split('.')[0]) for a in node.names)
+            return result
+        for name, (path, tree) in modules.items():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name.split('.')[0] in ('bright2', 'tools', 'tests'):
+                            self.assertIn(alias.name, modules, (path, node.lineno))
+                elif isinstance(node, ast.ImportFrom):
+                    package = name.split('.') if path.name == '__init__.py' else name.split('.')[:-1]
+                    target = '.'.join(package[:len(package)-node.level+1] + ([node.module] if node.module else [])) if node.level else node.module
+                    if not target or target.split('.')[0] not in ('bright2', 'tools', 'tests'):
+                        continue
+                    self.assertIn(target, modules, (path, node.lineno, target))
+                    exported = symbols(modules[target][1])
+                    for alias in node.names:
+                        self.assertTrue(alias.name in exported or target+'.'+alias.name in modules,
+                                        (path, node.lineno, target, alias.name))
+
+    def test_capability_sources_resolve_to_real_definitions(self):
+        for capability in CATALOG.values():
+            for reference in capability['source'].split(' / '):
+                parts = reference.split('.')
+                for end in range(len(parts), 0, -1):
+                    path = ROOT.joinpath(*parts[:end]).with_suffix('.py')
+                    if path.is_file():
+                        tree = ast.parse(path.read_text())
+                        break
+                else:
+                    self.fail((capability['name'], reference))
+                for symbol in parts[end:]:
+                    matches = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == symbol]
+                    self.assertEqual(len(matches), 1, (capability['name'], reference, symbol))
+                    tree = matches[0]
 
 if __name__ == '__main__': unittest.main()

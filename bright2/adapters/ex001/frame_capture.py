@@ -54,6 +54,3 @@ def capture():
     finally:
         node.destroy_node()
         rclpy.shutdown()
-
-
-from bright2.core.calibration import project

@@ -37,7 +37,7 @@ bash tools/dev/solve_camera_pairs.sh \
   .build/camera-pair-sessions/session-20261127-222046-819201
 ```
 
-自动生成新结果目录，已有输出目录拒绝覆盖。详细帧级指标、源数据 SHA256 和各验证位置最差帧叠加图已存于 `.build/camera-pair-solutions/session-20261127-222046-819201-final/`。代码入口 `bright2/solve_camera_pairs.py`。专门的 OpenCV/SciPy 测试在现有容器中显式运行 `tests/opencv_camera_pairs.py`；本地无 OpenCV，不把跳过计为通过。
+自动生成新结果目录，已有输出目录拒绝覆盖。详细帧级指标、源数据 SHA256 和各验证位置最差帧叠加图已存于 `.build/camera-pair-solutions/session-20261127-222046-819201-final/`。代码入口 `tools/calibration/solve.py`。专门的 OpenCV/SciPy 测试在现有容器中显式运行 `tools/dev/opencv_camera_pairs.py`；本地无 OpenCV，不把跳过计为通过。
 
 算法接口参考：[SciPy least_squares](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html)、[OpenCV fisheye](https://docs.opencv.org/4.13.0/d2/d14/namespacecv_1_1fisheye.html)。
 
