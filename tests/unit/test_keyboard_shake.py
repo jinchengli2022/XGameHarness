@@ -100,7 +100,7 @@ class KeyboardShakeTests(unittest.TestCase):
             def controllers(self): return {'left_gripper_controller': 'active'}
             def check_body(self): return dict(current)
             def spin(self): pass
-            def execute(self, trajectory, before, after):
+            def execute(self, trajectory, before, after, *, verify_final_joints):
                 calls.append('execute'); self.asserted_fixed = dict(self.fixed_step)
                 if failure == 'interrupt': raise KeyboardInterrupt('space')
                 sequence = [0, 5, -5, 0]*3 if failure != 'cycles' else [0]*12
@@ -111,14 +111,18 @@ class KeyboardShakeTests(unittest.TestCase):
                     if failure == 'other_joint': current['right_arm_joint1'] = .02
                     self.motion_observer(current)
         robot = Robot(); event = {}; info = {'motion': {'amplitude_deg': 7., 'cycles': 3}}
-        if failure is None:
+        if failure in (None, 'gripper', 'other_joint'):
             ks.execute(robot, gripper, object(), start, info, event)
             self.assertEqual(event['feedback']['observed_cycles'], 3)
-            self.assertEqual(event['feedback']['gripper_final']['position_rad'], .6)
+            self.assertEqual(event['feedback']['gripper_final']['position_rad'], position[0])
+            self.assertAlmostEqual(event['feedback']['max_gripper_drift_rad'], .06 if failure == 'gripper' else 0.)
+            self.assertAlmostEqual(event['feedback']['max_held_joint_drift_rad'], .02 if failure == 'other_joint' else 0.)
         elif failure == 'interrupt':
             with self.assertRaises(KeyboardInterrupt): ks.execute(robot, gripper, object(), start, info, event)
         else:
-            with self.assertRaises(RuntimeError): ks.execute(robot, gripper, object(), start, info, event)
+            ks.execute(robot, gripper, object(), start, info, event)
+            self.assertEqual(event['feedback']['observed_cycles'], 0)
+            self.assertFalse(event['feedback']['cycles_and_return_observed'])
         self.assertEqual(calls, ['execute'])
         self.assertIsNone(robot.motion_observer); self.assertIsNone(robot.fixed_step)
         self.assertNotIn('left_arm_joint5', robot.asserted_fixed)
@@ -128,8 +132,8 @@ class KeyboardShakeTests(unittest.TestCase):
 
     def test_success_stays_in_same_session_without_gripper_write_or_idle(self): self.exercise_execution()
 
-    def test_gripper_and_other_joint_drift_stop(self):
+    def test_gripper_and_other_joint_drift_are_recorded(self):
         self.exercise_execution('gripper'); self.exercise_execution('other_joint')
 
-    def test_missing_cycles_and_interrupt_preserve_evidence_and_clear_observer(self):
+    def test_cycle_shortfall_is_recorded_and_interrupt_preserves_evidence(self):
         self.exercise_execution('cycles'); self.exercise_execution('interrupt')

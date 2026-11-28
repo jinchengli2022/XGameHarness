@@ -1,34 +1,31 @@
-# BRIGHT2 Agent 工作入口
+# AGENTS.md
 
-真机工作目录 `/home/xr/workspace/BRIGHT2`。真机任务不要使用旧 worktree；先重读本目录 AGENTS、docs/STATUS.md 和 tasks/dice/CASE1_CODEX.md。
+## Writing style
 
-## 编排与能力
+- Write using terminology the user and sources use. Keep technical details and use domain-specific language when they make the explanation more precise. Use the active voice and keep closely related details together. Cover the key points up front, and avoid references that the reader can only make sense of later in the response. Give the user enough context to follow your reasoning.
+- Treat your final answer as the user's first look at your work, and not as a continuation of intermediate commentary. The final answer must always be fully self-contained: users should never need to read earlier commentary updates for context, since they are collapsed when the final answer is shown to the user.
+- Write the final answer and all other human-facing material anew for the intended reader. Do not copy or closely paraphrase your reasoning or adopt its writing style. Do not carry over working shorthand, jargon, or abbreviations from your reasoning, tool calls, or instructions to subagents and automations.
 
-Codex 根据用户目标和实际图像自主组合原子能力。Case 1 仅为参考 SOP，不要求 setup、任务 ID、阶段预检、confirm、尺寸表或提前定位后续物体。
-只抓盅只依赖骰盅位置；提升用通用 motion.plan_linear，可持物。用户指定 Pose3R xyz 零偏移抓取，保持水平且 yaw 朝向当前 TCP→目标，夹爪全开后进近闭合。视觉判断必须实际查看新图像，不冒充人工、力觉或物理验收证据。
+## Frontend design
 
-原子规划和 gripper.command 必须显式传 arm=left/right。Codex 根据两臂状态、图像、目标和规划余量选臂；frame 必须匹配，持物时不切臂，动作不并发。motion.plan_home 保持双臂回零。
+- Include a text element only when it provides information the user needs, helps them navigate or act, or fulfills an explicit content request. Remove decorative numbering, filler badges, redundant headings, and explanatory copy that merely restates what the surrounding interface already makes clear, while preserving necessary labels, instructions, and status feedback.
 
-先读 README、docs/STATUS.md、docs/AGENT_API.md、docs/ARCHITECTURE.md。能力定义与实现同置 bright2/capabilities，各领域经 registry 汇总；list/describe 和生成文档均来自同一注册表。不存在的业务功能返回 UNKNOWN_CAPABILITY，不绕过到盲目脚本。
+## Coding style
 
-## 执行约束
+- Above all, be thorough in producing high-quality, correct code that completely fulfills the user's task. Keep the code easy to read and verify that the user-requested outcome works as they intend.
+- Reuse existing logic in the user's repo when you can. You should reuse existing classes, methods, representations, and APIs in the codebase as long as they preserve correctness. Before consolidating or removing code, preserve the behavior its callers rely on unless the task requires changing it.
+- Skip new tests unless requested, required by the repo, or needed to catch a specific regression existing tests would miss.
+- Make sure that code is human readable. Do not use fewer lines, shorter variable names, minified formatting, or dense one-liners as substitutes for simplicity. Ensure that comments and variable names are readable and understandable to a human. Code-golfed expressions count as overly complex when they encode many branches, conditions, or hidden assumptions.
+- Avoid unnecessary indirection and abstraction. Helper functions, utility functions, and class abstractions can add cognitive complexity even when they do not add branches.
 
-- 默认先 list、describe、doctor；session start 默认只读。运动须有当前用户授权、--allow-motion 会话、--execute 和明确 request_id。
-- 先规划再执行本次 plan_id。超时或断线查同一 request_id，禁止换 ID 重做未确认动作。不并发、不排队、不让多个控制程序争用机器人。
-- 检查每步结构化结果。observed/planned/succeeded 仅针对接口；checks.task=unknown、grasp_confirmed=false 不表示业务成功。
-- 保留反馈时效、标定指纹、坐标、关节/轨迹限位、非活动臂和持物夹爪漂移检查；不得为完成任务放宽。
-- stop 不自动张开或 home，保留夹爪控制器；close 可能停用控制器。只有确证支撑后才传 --object-supported；未知负载不可无条件 finally close。
-- 感知给物体位姿，不自动生成抓取政策。遵守本次用户明确的零偏移政策；不得混淆杯底、杯口、TCP。PoseBridge 位姿不是点数，J5 摇动不是贴桌合规验收。
-- 会话和请求日志在 .build/agent/sessions/。运行期间不删目录、强杀、自动重启或重放动作。
+## Task completion
 
-## 开发与维护
+- Avoid stopping to end the turn while the task is incomplete or if there is an authorized next step you can take, and instead take the next steps within task scope to progress the user's request. If your final response before ending the turn is a suggested next step, a plan, a request to the user for a routine decision, instructions for a task to execute, or similar handoff to the user, take these steps yourself to make progress towards what the user asked for. Make sure that you have authorization to do so, and flag any assumptions or decisions you make to the user.
+- Only stop to clarify with the user if there is significant change in task scope, you are concretely blocked, have a decision that the user needs to resolve, or before irreversible or destructive actions.
+- Make reasonable, reversible assumptions to carry work forward and state them if it progresses the task within scope. Do not second guess yourself, stop after describing what you could do, offer to do the work, or provide a partial answer unless there is no way you can proceed.
 
-- 用户授权清理直接在 xr 主目录开发。先看 Git 状态、当前文件与容器版本。机型为 EX001 x86、双 G 夹爪 quanta_x1_pro/gripper-g；容器内 /opt/xr/bot 路径不能当作主机源码目录。
-- core 放共用计算，execution 放通用会话/计划/门禁/日志，adapters 放硬件与外部服务，tools 放维护入口。运行时代码不导入 tools；不增加兼容转发层或业务状态机。
-- 厂商 client 和活动 overlay 未确认是可维护源码，不直接改安装目录。本次退役旧 Wall-X 手动开发源码不改变已部署服务，原 home_on_stop=true 与厂商成功 START、STOP、CLOSE 后退出回零行为保持。
-- tools/dev/home_robot.sh 默认实际执行：双臂关节全零，再 lift=0.40 m、head pitch=0.24/yaw=0；--preview 只读规划，--dry-run 仅版本检查。这不是 Agent 会话退出路径。
-- 厂商 mode 11 为全关节回零，不是 mode 9 双臂回零；不得拿它替代项目 home 或改变 stop/close 行为。
-- 密钥只保存在已忽略的根目录 config.local.json，权限 0600。不提交、不打印、不记录密钥；API Key 与 SSH 凭据分开。清理不修改既有私有配置。
-- 测试：BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v。未设置快照会跳过厂商测试，不能把跳过当通过。tools/dev/snapshot_vendor.sh 只读复制，不部署。
-- 每次开发更新 docs/STATUS.md：改动、验证命令和结果、未解决问题；区分离线、真实 API、只读联调、实机运动。
-- python3 tools/dev/generate_capabilities.py 生成能力文档；--check 检查同步。Graphify 是可重建产物，忽略 graphify-out/；代码改变后旧图谱须重建。
+## 项目约定
+
+**防御性阈值**　只有用户明确要求时，才可在 harness 中添加或恢复相关防御性阈值。此约束覆盖阶段脚本、共享能力、规划器、执行监测、结束验收及跨阶段交接。桌面样本数、内点占比与坡度，白骰相对桌面的高度，路点间偏差，共用直线路径的 TCP 横偏、起终点外伸、回退、固定朝向偏差及直线执行后的到位误差，封闭杯底相对估计桌面的最低高度、杯沿高度与对骰偏差，深度网格数与每格点数，落盅及侧向重抓偏差、阶段 3 移中前及重抓开闭爪反馈、重抓候选的 J1/J5 双向行程，阶段 2–4 的路点逆解位置残差、原生轨迹相对请求的首末点误差、控制器关节位置跟踪及动作结束时的关节误差，摇盅扫掠与补偿路径的幅度、同步差和端点偏差，未命令关节的规划位置、速度和加速度，规划后及执行前的起点变化，左右夹爪最后一条反馈的年龄、持物夹爪与非活动关节的实测漂移，以及摇动轴倾角、实测周期数和回位误差可用于计算动作或记录诊断。将这些量用于拒绝规划、丢弃本可使用的观测、中止运动或判定执行失败，须由用户明确提出。
+
+**离线测试**　修改代码后默认不运行离线测试，包括单元测试、集成测试、离线回归及模拟回放。仅在用户明确要求时运行。

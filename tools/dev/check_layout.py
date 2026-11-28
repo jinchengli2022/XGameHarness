@@ -6,17 +6,20 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED = {
-    '.': 'AGENTS.md README.md config.example.json config.local.json bright2 tasks tools docs tests calibration',
-    'bright2': 'contracts.py agent capabilities execution core adapters',
-    'bright2/agent': '__main__.py cli.py client.py',
-    'bright2/capabilities': 'registry.py robot.py observation.py perception.py frames.py motion.py gripper.py session.py',
-    'bright2/execution': 'dispatcher.py session.py plans.py journal.py guards.py rpc.py',
-    'bright2/core': 'interfaces.py frames.py calibration.py kinematics.py motion',
-    'bright2/adapters': 'ex001 posebridge docker.py',
-    'tasks': 'dice',
-    'tasks/dice': 'CASE1_CODEX.md',
-    'tools': 'agent.sh dev calibration',
-    'docs': 'AGENT_API.md CAPABILITIES.md ARCHITECTURE.md STATUS.md development',
+    '.': 'AGENTS.md README.md config.example.json config.local.json state atomic src tools docs tests calibration',
+    'src': 'bright2',
+    'state': '00_release_and_home.sh 01_grasp_cup.sh 02_cover_dice.sh 03_shake_cup.sh 04_reveal_and_read_dice.sh',
+    'atomic': 'common.py release_and_home grasp_cup cover_dice shake_cup reveal_and_read_dice',
+    'src/bright2': 'contracts.py agent capabilities execution core adapters',
+    'src/bright2/agent': '__main__.py cli.py client.py foreground.py',
+    'src/bright2/capabilities': 'registry.py robot.py observation.py perception.py frames.py motion.py gripper.py session.py',
+    'src/bright2/execution': 'foreground.py dispatcher.py session.py plans.py journal.py guards.py rpc.py',
+    'src/bright2/core': 'interfaces.py frames.py calibration.py kinematics.py motion',
+    'src/bright2/adapters': 'ex001 posebridge docker.py dice_recognition.py',
+    'docs/tasks': 'dice',
+    'docs/tasks/dice': 'CASE1_CODEX.md',
+    'tools': 'agent.sh dev calibration dashboard',
+    'docs': 'DASHBOARD.md AGENT_API.md CAPABILITIES.md ARCHITECTURE.md STATUS.md development tasks HARNESS.md',
     'tests': 'unit contract integration fixtures',
 }
 

@@ -13,7 +13,7 @@ else
 fi
 bright2_tmp=$(docker exec "$bright2_container" mktemp -d /tmp/bright2-frames-XXXXXX)
 trap 'docker exec "$bright2_container" rm -rf "$bright2_tmp" >/dev/null' EXIT
-docker cp "$bright2_root/bright2" "$bright2_container:$bright2_tmp/bright2"
+docker cp "$bright2_root/src/bright2" "$bright2_container:$bright2_tmp/bright2"
 docker cp "$bright2_root/tools" "$bright2_container:$bright2_tmp/tools"
 docker exec "$bright2_container" bash -c \
     'source /opt/xr/setup.bash; export PYTHONPATH="$1${PYTHONPATH:+:$PYTHONPATH}"; shift; exec python3 -m tools.calibration.inspect "$@"' \

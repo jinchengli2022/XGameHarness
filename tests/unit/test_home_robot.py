@@ -146,7 +146,7 @@ class HomingTests(unittest.TestCase):
                 load.return_value._Services.assert_not_called()
 
     def test_vendor_digest_matches_manifest_and_refuses_changed_script(self):
-        manifest = json.loads((Path(__file__).resolve().parents[2] / "bright2/adapters/ex001/vendor-source-sha256.json").read_text())
+        manifest = json.loads((Path(__file__).resolve().parents[2] / "src/bright2/adapters/ex001/vendor-source-sha256.json").read_text())
         self.assertEqual(vendor.VENDOR_SHA, manifest["files"]["scripts/infer_session.py"])
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "changed.py"

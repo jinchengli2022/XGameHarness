@@ -41,6 +41,9 @@ class RobotFixture(unittest.TestCase):
         b.models = {s: (LinearKin(s), np.eye(4)) for s in ('left','right')}
         b.load_may_be_held = False; b.observation = None; b.enabled = False; b.closed = False
         self.q = dict.fromkeys(ARM_NAMES, 0.); self.q.update(HOME_BODY)
+        b.solution = {'status': 'urdf_fixed_camera', 'source': 'robot_description',
+                      'fixed_body': {n: {'position': value, 'type': 'prismatic' if n == 'lift_joint' else 'revolute'}
+                                     for n, value in HOME_BODY.items()}}
         self.q.update(zip(ARM_NAMES[:3], [0., -.2, .2]))
         b.names = set(self.q); b.current = lambda: dict(self.q)
         self.grip = 1.526; self.native_plans = 0; self.motions = 0; self.frames = 0
@@ -51,7 +54,7 @@ class RobotFixture(unittest.TestCase):
         b.gripper = types.SimpleNamespace(state=lambda: {'position_rad': self.grip}, verify=Mock(),
             execute=self.gripper_move, pending=False, cleanup=Mock(return_value={}), last_completed_key=None)
         b.selected_arm = 'left'; b.grippers = {'left': b.gripper}
-        b.enable = lambda start: setattr(b, 'enabled', True)
+        b.enable = lambda start, **kwargs: setattr(b, 'enabled', True)
         b.refresh_state = Mock(return_value={}); b.capture = self.capture
         self.engine = Engine(b, allow_motion=True)
         msg = types.ModuleType('trajectory_msgs.msg'); msg.JointTrajectory = Trajectory; msg.JointTrajectoryPoint = Point
@@ -76,7 +79,7 @@ class RobotFixture(unittest.TestCase):
             point.time_from_start.sec = index; trajectory.points.append(point)
         return trajectory
 
-    def move(self, trajectory, start, goal):
+    def move(self, trajectory, start, goal, *, verify_final_joints=True):
         self.motions += 1; t,q,v,a = arrays(trajectory)
         curve = BPoly.from_derivatives(t, np.stack((q,v,a),axis=1))
         for values in curve(np.linspace(t[0],t[-1],30)):
@@ -84,10 +87,11 @@ class RobotFixture(unittest.TestCase):
             if self.b.robot.motion_observer: self.b.robot.motion_observer(self.q)
         self.q.update(goal)
 
-    def gripper_move(self, key, event):
+    def gripper_move(self, key, event, *, open_feedback_only=False):
         self.motions += 1; self.grip = .5 if key == 'c' else 1.526
         self.b.gripper.last_completed_key = key
-        event.update(status='close_not_fully_reached' if key == 'c' else 'open_reached', final={'position_rad':self.grip})
+        status = 'open_command_completed' if open_feedback_only else 'open_reached'
+        event.update(status='close_not_fully_reached' if key == 'c' else status, final={'position_rad':self.grip})
 
     def capture(self):
         self.frames += 1

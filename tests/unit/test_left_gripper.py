@@ -17,18 +17,20 @@ class GripperTests(unittest.TestCase):
                        {'joint_position_limit_upper': float('nan')}, {'joint_position_limit_lower': -.1}):
             with self.assertRaises(RuntimeError): g.validate_parameters(dict(values, **change))
 
-    def test_feedback_accepts_closed_negative_noise_but_refuses_stale_or_wrong_joint(self):
+    def test_feedback_records_age_and_validates_position_and_joint(self):
         msg = types.SimpleNamespace(name=[g.JOINT], position=[-.001], effort=[.2])
         self.assertEqual(g.decode_feedback(1., msg, 1.1)['position_rad'], -.001)
-        for now in (.5, 1.31):
-            with self.assertRaises(RuntimeError): g.decode_feedback(1., msg, now)
+        for now in (.5, 1.31, 36.):
+            sample = g.decode_feedback(1., msg, now)
+            self.assertEqual(sample['position_rad'], -.001)
+            self.assertAlmostEqual(sample['feedback_age_s'], now - 1.)
         for value in (float('nan'), float('inf'), 4.6):
             msg.position = [value]
             with self.assertRaises(RuntimeError): g.decode_feedback(1., msg, 1.1)
         msg.position = [0.]; msg.name = ['right_arm_gripper']
         with self.assertRaises(RuntimeError): g.decode_feedback(1., msg, 1.1)
 
-    def exercise(self, key, initial, blocked=False, interrupt=False, stale=False):
+    def exercise(self, key, initial, blocked=False, interrupt=False, invalid=False):
         now = [0.]; position = [initial]; sent = []; ticks = [0]
         grip = g.Gripper.__new__(g.Gripper); grip.pending = False
         def spin():
@@ -37,7 +39,7 @@ class GripperTests(unittest.TestCase):
         grip.robot = types.SimpleNamespace(spin=spin)
         grip.activate = lambda: None
         def state():
-            if stale and ticks[0] >= 5: raise RuntimeError('stale gripper')
+            if invalid and ticks[0] >= 5: raise RuntimeError('invalid gripper joint')
             return {'position_rad': position[0], 'effort': .1, 'received_monotonic_s': now[0]}
         def send(command):
             sent.append(command)
@@ -47,8 +49,8 @@ class GripperTests(unittest.TestCase):
             if interrupt:
                 with self.assertRaises(KeyboardInterrupt): grip.execute(key, report)
                 self.assertTrue(grip.pending); grip.stop()
-            elif stale:
-                with self.assertRaisesRegex(RuntimeError, 'stale'): grip.execute(key, report)
+            elif invalid:
+                with self.assertRaisesRegex(RuntimeError, 'invalid gripper joint'): grip.execute(key, report)
                 self.assertTrue(grip.pending)
                 with self.assertRaises(RuntimeError): grip.stop()
             elif blocked and key == 'o':
@@ -83,8 +85,8 @@ class GripperTests(unittest.TestCase):
         self.assertFalse(grip.pending)
         self.assertIsNone(grip.last_completed_key)
 
-    def test_stale_feedback_aborts_and_cannot_send_guessed_hold(self):
-        grip, sent, report = self.exercise('o', 0., stale=True)
+    def test_invalid_joint_feedback_cannot_supply_a_hold_position(self):
+        grip, sent, report = self.exercise('o', 0., invalid=True)
         self.assertLess(sent[-1], .2)
 
     def test_sender_only_uses_one_scalar_with_range_check(self):

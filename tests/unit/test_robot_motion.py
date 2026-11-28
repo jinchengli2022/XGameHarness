@@ -106,13 +106,27 @@ class RobotMotionTests(unittest.TestCase):
                 for field in ('positions', 'velocities', 'accelerations'):
                     bad = source(); index = 6 if side == 'left' else 0
                     getattr(bad.points[-1], field)[index] = .1
-                    with self.assertRaisesRegex(RuntimeError, 'inactive arm'):
-                        prepare_trajectory(bad, start, goal, models)
+                    metrics = {}
+                    adjusted = prepare_trajectory(bad, start, goal, models, diagnostics=metrics)
+                    key = {'positions': 'max_position_delta_rad', 'velocities': 'max_velocity_rad_s',
+                           'accelerations': 'max_acceleration_rad_s2'}[field]
+                    self.assertAlmostEqual(metrics['inactive_planner_motion'][key], .1)
+                    self.assertTrue(all(getattr(p, field)[index] == 0. for p in adjusted.points))
+                shifted = source()
+                name = models[side][0].names[0]
+                index = ARM_NAMES.index(name)
+                shifted.points[0].positions[index] += .01
+                shifted.points[-1].positions[index] += .02
+                metrics = {}
+                prepare_trajectory(shifted, start, goal, models, diagnostics=metrics)
+                endpoints = metrics['native_endpoints'][0]
+                self.assertAlmostEqual(endpoints['start_delta_rad'][name], .01)
+                self.assertAlmostEqual(endpoints['goal_delta_rad'][name], .02)
                 bad = source(); bad.points[-1].time_from_start.sec = 0
                 with self.assertRaisesRegex(RuntimeError, 'timing'):
                     prepare_trajectory(bad, start, goal, models)
 
-    def exercise_action(self,success):
+    def exercise_action(self,success, *, verify_final_joints=True):
         class Future:
             def __init__(self,value):self.value=value
             def done(self):return True
@@ -126,7 +140,11 @@ class RobotMotionTests(unittest.TestCase):
         class Client:
             def __init__(self,*a):pass
             def wait_for_server(self,**kw):return True
-            def send_goal_async(self,request):sent.append(request);return Future(handle)
+            def send_goal_async(self, request, feedback_callback):
+                sent.append(request)
+                feedback_callback(types.SimpleNamespace(feedback=types.SimpleNamespace(
+                    joint_names=[ARM_NAMES[0]], error=types.SimpleNamespace(positions=[.12]))))
+                return Future(handle)
             def destroy(self):pass
         class Goal:
             def __init__(self):self.path_tolerance=[];self.goal_tolerance=[];self.goal_time_tolerance=types.SimpleNamespace(sec=0)
@@ -137,17 +155,27 @@ class RobotMotionTests(unittest.TestCase):
         robot=Robot.__new__(Robot);robot.node=object();robot.spin=lambda *a:None
         robot.mode=types.SimpleNamespace(mode=29,ready=True);robot.mode_received=time.monotonic()
         start={n:0. for n in ARM_NAMES};end=dict(start);end[ARM_NAMES[0]]=.1
-        reads=iter([start,end]);robot.check_body=lambda:next(reads)
+        measured = end if verify_final_joints else start
+        reads=iter([start,measured]);robot.check_body=lambda:next(reads)
         trajectory=Trajectory();point=Point();point.time_from_start.sec=2;trajectory.points=[point]
         with patch.dict(sys.modules,modules):
-            if success:robot.execute(trajectory,start,end)
+            if success:robot.execute(trajectory,start,end,verify_final_joints=verify_final_joints)
             else:
-                with self.assertRaises(RuntimeError):robot.execute(trajectory,start,end)
+                with self.assertRaises(RuntimeError):robot.execute(trajectory,start,end,verify_final_joints=verify_final_joints)
         self.assertEqual(handle.canceled,not success)
-        self.assertEqual(len(sent[0].path_tolerance),12)
-        self.assertTrue(all(v.position==.08 for v in sent[0].path_tolerance))
+        for tolerances in (sent[0].path_tolerance, sent[0].goal_tolerance):
+            self.assertEqual([tol.name for tol in tolerances], ARM_NAMES)
+            self.assertTrue(all(tol.position == -1. for tol in tolerances))
+        self.assertEqual(robot.execution_tracking['max_abs_path_error_rad'][ARM_NAMES[0]], .12)
+        if success:
+            self.assertAlmostEqual(robot.execution_tracking['final_goal_error_rad'][ARM_NAMES[0]],
+                                   end[ARM_NAMES[0]] - measured[ARM_NAMES[0]])
 
     def test_successful_action_verifies_feedback(self):self.exercise_action(True)
+
+    def test_controller_completion_mode_still_requires_success(self):
+        self.exercise_action(True, verify_final_joints=False)
+        self.exercise_action(False, verify_final_joints=False)
 
     def test_failed_action_cancels_goal(self):self.exercise_action(False)
 

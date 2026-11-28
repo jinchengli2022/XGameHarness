@@ -42,12 +42,11 @@ class AgentContractTests(unittest.TestCase):
             self.assertEqual(pending['error']['code'], 'UNKNOWN_CAPABILITY')
             self.assertFalse(pending['executed'])
 
-    def test_motion_requires_flag_id_and_session_before_host_is_called(self):
+    def test_motion_requires_flag_and_id_before_host_is_called(self):
         with patch('subprocess.run', side_effect=AssertionError('no processes')):
             for args, expected in [
                 (['call', 'gripper.command', '--input', '{"arm":"left","command":"close"}'], 'EXECUTE_REQUIRED'),
                 (['call', 'gripper.command', '--input', '{"arm":"left","command":"close"}', '--execute'], 'REQUEST_ID_REQUIRED'),
-                (['call', 'gripper.command', '--input', '{"arm":"left","command":"close"}', '--execute', '--request-id', 'close-1'], 'SESSION_REQUIRED'),
                 (['call', 'robot.state', '--execute'], 'UNEXPECTED_EXECUTE'),
             ]:
                 code, result = self.invoke(*args)
@@ -58,8 +57,8 @@ class AgentContractTests(unittest.TestCase):
         invalid = [('motion.plan_jog', {'arm': 'left', 'key': 'r', 'step_mm': True}),
                    ('motion.plan_jog', {'arm': 'left', 'key': 'r', 'step_mm': float('nan')}),
                    ('motion.plan_jog', {'arm': 'left', 'key': 'r', 'joint': 7}),
-                   ('motion.plan_target', {'position_m': [1, 2, 3], 'frame': 'head_camera', 'calibration_id': 'a'*64}),
-                   ('motion.plan_target', {'position_m': [1, 2], 'frame': 'left_neutral', 'calibration_id': 'a'*64}),
+                   ('motion.plan_cup', {'position_m': [1, 2, 3], 'frame': 'head_camera', 'calibration_id': 'a'*64}),
+                   ('motion.plan_cup', {'position_m': [1, 2], 'frame': 'left_neutral', 'calibration_id': 'a'*64}),
                    ('robot.state', {'api_key': 'DO_NOT_ECHO'})]
         for name, args in invalid:
             with self.subTest(name=name), self.assertRaises(CapabilityError) as caught:
@@ -100,8 +99,8 @@ class AgentContractTests(unittest.TestCase):
         def noisy(*args, **kwargs):
             print('legacy diagnostic')
             return {'status': 'observed', 'data': {}}
-        with patch('bright2.agent.client.call_session', side_effect=noisy):
-            code, result = self.invoke('call', 'robot.state', '--session', 's-'+'a'*24)
+        with patch('bright2.agent.foreground.run_job', side_effect=noisy):
+            code, result = self.invoke('call', 'robot.state')
         self.assertEqual(code, 0)
         self.assertEqual(result['status'], 'observed')
 

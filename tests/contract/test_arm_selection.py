@@ -21,7 +21,7 @@ from tests.unit.test_robot_motion import urdf
 class ArmContractTests(unittest.TestCase):
     def test_arm_is_required_and_execution_cannot_override_it(self):
         cases = [('motion.plan_jog', {'key':'r'}), ('motion.plan_wrist_shake', {}),
-                 ('motion.plan_target', {'position_m':[0,0,0], 'frame':'right_neutral','calibration_id':'a'*64}),
+                 ('motion.plan_cup', {'position_m':[0,0,0], 'opening_direction':[0,0,-1], 'frame':'right_neutral','calibration_id':'a'*64}),
                  ('motion.plan_linear', {'delta_m':[0,0,.005], 'frame':'right_neutral','calibration_id':'a'*64}),
                  ('gripper.command', {'command':'open'})]
         for name, args in cases:
@@ -141,7 +141,7 @@ class ArmBackendTests(unittest.TestCase):
         self.assertAlmostEqual(self.q['right_arm_joint3'],.21,places=6)
 
     def test_frame_mismatch_and_plan_arm_mismatch_have_no_effects(self):
-        for capability,inputs in [('motion.plan_target',{'position_m':[0,0,0]}),
+        for capability,inputs in [('motion.plan_cup',{'position_m':[0,0,0],'opening_direction':[0,0,-1]}),
                                   ('motion.plan_linear',{'delta_m':[0,0,.005]})]:
             result=self.call(capability,dict(inputs,arm='right',frame='left_neutral',calibration_id=self.b.calibration_id))
             self.assertEqual(result['error']['code'],'ARM_FRAME_MISMATCH')
@@ -188,8 +188,8 @@ class ArmBackendTests(unittest.TestCase):
         self.assertEqual(set(goal),set(ARM_NAMES[6:]))
         list(cartesian.sample_poses(trajectory,self.b.models,np.eye(4),arm='right'))
         trajectory.points[-1].positions[7]+=.02
-        with self.assertRaises(ValueError):
-            cartesian.inspect(trajectory,self.b.models,np.eye(4),np.array(info['start_tcp_base']),target,linear=True,arm='right')
+        _, report = cartesian.inspect(trajectory,self.b.models,np.eye(4),np.array(info['start_tcp_base']),target,linear=True,arm='right')
+        self.assertGreater(report['max_lateral_error_m'], .019)
 
     def test_state_reports_both_tcp_frames_and_grippers_after_switch(self):
         self.b.robot.mode_diagnostics=lambda:{'mode':1}
@@ -222,7 +222,8 @@ class ArmBackendTests(unittest.TestCase):
         self.b.robot.controllers=lambda:{'right_gripper_controller':'active'}
         self.b.robot.messages={'joints':[(0.,None)]}
         self.b.robot.check_body=lambda:dict(state)
-        def execute(trajectory,before,after):
+        def execute(trajectory,before,after, *, verify_final_joints):
+            self.assertFalse(verify_final_joints)
             self.assertNotIn('right_arm_joint5',self.b.robot.fixed_step)
             self.assertTrue(set(ARM_NAMES[:6])<=self.b.robot.fixed_step.keys())
             for index,value in enumerate([0,5,-5,0]*3):

@@ -3,11 +3,11 @@
 from pathlib import Path
 import sys
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 from bright2.capabilities.registry import CATALOG
 
 def render():
-    lines = ['# 原子能力目录', '', '由 `tools/dev/generate_capabilities.py` 生成，请修改 `bright2/capabilities/` 中的定义。', '', '| 能力 | 状态 | 效果 | 说明 |', '|---|---|---|---|']
+    lines = ['# 原子能力目录', '', '由 `tools/dev/generate_capabilities.py` 生成，请修改 `src/bright2/capabilities/` 中的定义。', '', '| 能力 | 状态 | 效果 | 说明 |', '|---|---|---|---|']
     for name, spec in sorted(CATALOG.items()):
         lines.append('| ' + ' | '.join([name,spec['implementation'],spec['effect'],spec['description']]) + ' |')
     lines += ['', '精确输入、检查及限制：`bash tools/agent.sh describe CAPABILITY`。', 'available 表示接口存在；实机证据与限制见 [STATUS](STATUS.md)。', '']

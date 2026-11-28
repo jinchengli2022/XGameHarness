@@ -11,12 +11,12 @@
       "required": [],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.adapters.ex001.context.RosBackend / bright2.adapters.ex001.gripper.Gripper",
     "success_checks": [
       "fresh joint/mode/gripper feedback",
-      "body and inactive-joint hold"
+      "hold drift reported as diagnostics"
     ],
     "limitations": [],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
@@ -33,7 +33,7 @@
       "required": [],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.adapters.ex001.robot.Robot.snapshot",
     "success_checks": [
@@ -48,7 +48,7 @@
   },
   "perception.locate_object": {
     "name": "perception.locate_object",
-    "description": "通过外部 PoseBridge 定位骰盅或白骰，并转换到双臂 neutral",
+    "description": "通过 PoseBridge 读取骰盅位姿或白骰可见表面三维点，并转换到双臂 neutral",
     "implementation": "available",
     "effect": "read",
     "handler": "perception",
@@ -71,18 +71,20 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.adapters.posebridge.client.request_pose / bright2.adapters.ex001.observation.match_capture",
     "success_checks": [
       "new timestamped observation",
       "stationary body and arms",
       "calibration fingerprints",
-      "object/frame/rigid transform",
+      "object/frame/rigid pose or finite depth center",
       "require_depth defaults true: pose_validation.status=accepted"
     ],
     "limitations": [
       "object pose is not a grasp target",
+      "white_die center has no orientation and is not the geometric center",
+      "cup matrix origin follows cup_origin_offset_from_base_m; do not add offset twice",
       "no pip-count result",
       "physical accuracy not certified",
       "requires lift=0.40, head pitch=0.24/yaw=0",
@@ -90,9 +92,45 @@
     ],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
   },
+  "perception.recognize_dice": {
+    "name": "perception.recognize_dice",
+    "description": "识别同一次运行采集的头部图像中的白骰顶面点数及二维位置",
+    "implementation": "available",
+    "effect": "read",
+    "handler": "dice_recognition",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "observation_id": {
+          "type": "string",
+          "pattern": "o-[a-f0-9]{32}"
+        },
+        "include_annotated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "observation_id"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.adapters.dice_recognition.request_dice",
+    "success_checks": [
+      "captured JPEG from the same run",
+      "valid dice recognition response"
+    ],
+    "limitations": [
+      "head-camera image only",
+      "2D image coordinates",
+      "uncertain pips remain null"
+    ],
+    "validation": "read-only HTTP integration: docs/STATUS.md"
+  },
   "frames.transform": {
     "name": "frames.transform",
-    "description": "在当前会话同一候选标定中换算三维点或位姿",
+    "description": "使用当前会话的固定 URDF 快照换算三维点或位姿",
     "implementation": "available",
     "effect": "read",
     "handler": "session",
@@ -148,7 +186,7 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.core.frames.rigid",
     "success_checks": [
@@ -162,9 +200,9 @@
     ],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
   },
-  "motion.plan_target": {
-    "name": "motion.plan_target",
-    "description": "规划所选机械臂 TCP 到对应 neutral 绝对点",
+  "motion.plan_cup": {
+    "name": "motion.plan_cup",
+    "description": "按给定基准点和杯口方向规划抓取，保持可整体归正为夹爪水平、杯口朝下的相对姿态",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
@@ -180,24 +218,33 @@
         },
         "position_m": {
           "type": "array",
+          "description": "Grasp reference point in the selected neutral frame (stage 1 uses the cup pose origin)",
           "items": {
             "type": "number"
           },
           "minItems": 3,
           "maxItems": 3
         },
+        "grasp_policy": {
+          "type": "string",
+          "enum": [
+            "radial_insert"
+          ]
+        },
+        "opening_direction": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Nonzero axis toward the open mouth, in the SAME frame; normalized internally"
+        },
         "frame": {
           "type": "string",
           "enum": [
             "left_neutral",
             "right_neutral"
-          ]
-        },
-        "orientation": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "keep"
           ]
         },
         "calibration_id": {
@@ -208,21 +255,24 @@
       "required": [
         "arm",
         "position_m",
+        "opening_direction",
         "frame",
         "calibration_id"
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.core.motion.arm.plan_absolute_target",
     "success_checks": [
       "existing IK, MoveIt and retiming checks",
-      "single-use plan bound to start state, session and 60s lifetime"
+      "single-use plan bound to start state, worker and 60s lifetime"
     ],
     "limitations": [
-      "zero offset; no grasp",
-      "auto: horizontal start-to-target heading; endpoint constraint only",
+      "radial_insert closes 20 mm beyond the supplied grasp reference along the selected approach",
+      "cup +opening axis is fixed opposite gripper +Z; world up is base_link +Z",
+      "prefer downward approach for sideways cups or radial approach within 5 degrees of vertical; search around the opening axis if preferred IK fails",
+      "upright orientation is a geometric reference, not a planned or executed rectification path",
       "not a straight Cartesian path; table/cup may be absent from collision scene"
     ],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
@@ -278,7 +328,7 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.core.motion.arm.plan_step",
     "success_checks": [
@@ -291,7 +341,7 @@
   },
   "motion.plan_wrist_shake": {
     "name": "motion.plan_wrist_shake",
-    "description": "规划会话内所选机械臂 J5 摇动；复用现有共享参数",
+    "description": "规划本次运行所选机械臂 J5 摇动；复用现有共享参数",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
@@ -326,13 +376,13 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.adapters.ex001.held_shake.prepare / bright2.core.motion.shake.prepare_motion",
     "success_checks": [
       "existing sweep and derivative limits",
-      "execute requires this session's completed close command",
-      "gripper/held-joint drift and observed cycles"
+      "execute requires a known held arm",
+      "controller success; cycles, return, gripper and held-joint drift recorded"
     ],
     "limitations": [
       "grasp not confirmed",
@@ -361,7 +411,7 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.core.motion.home.prepare_home / bright2.core.motion.home.execute_home",
     "success_checks": [
@@ -369,14 +419,14 @@
       "caller declares empty hands"
     ],
     "limitations": [
-      "explicit independent home only; not automatic session exit",
+      "explicit independent home only; not automatic stage exit",
       "load declaration is not a grasp sensor"
     ],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
   },
   "motion.execute": {
     "name": "motion.execute",
-    "description": "执行本会话未过期的 plan_id，检查反馈后返回",
+    "description": "执行本次运行未过期的 plan_id，检查反馈后返回",
     "implementation": "available",
     "effect": "motion",
     "handler": "session",
@@ -393,12 +443,12 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": true,
     "source": "bright2.core.motion.arm.wait_arrival / bright2.adapters.ex001.held_shake.execute / bright2.core.motion.home.execute_home",
     "success_checks": [
-      "session allow_motion and request execute=true",
-      "unchanged start and gripper",
+      "worker allow_motion and request execute=true",
+      "start and gripper deviations recorded",
       "plan consumed before effects"
     ],
     "limitations": [
@@ -452,13 +502,13 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": false,
     "source": "bright2.core.motion.cartesian.plan_pose",
     "success_checks": [
       "same-session calibration; explicit displacement frame",
-      "fixed-pose local IK, native planner and retimed spline line checks",
-      "live FK path monitoring"
+      "fixed-pose local IK and native planner; planned line deviations recorded",
+      "controller completion; measured path and final TCP errors recorded"
     ],
     "limitations": [
       "generic fixed-orientation translation; caller assesses grasp and environment from images",
@@ -466,9 +516,170 @@
     ],
     "validation": "offline_tests; physical acceptance pending: docs/STATUS.md"
   },
+  "motion.plan_cover": {
+    "name": "motion.plan_cover",
+    "description": "用当前持盅臂将杯口沿抛物线移到白骰上方并竖直落罩",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "frame": {
+          "type": "string",
+          "enum": [
+            "left_neutral",
+            "right_neutral"
+          ]
+        },
+        "position_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "calibration_id": {
+          "type": "string",
+          "pattern": "[a-f0-9]{64}"
+        }
+      },
+      "required": [
+        "arm",
+        "frame",
+        "position_m",
+        "calibration_id"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.core.motion.cover.plan_cover",
+    "success_checks": [
+      "local depth plane and native path; rim and closed-end heights recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
+  },
+  "motion.plan_two_joint_shake": {
+    "name": "motion.plan_two_joint_shake",
+    "description": "规划持盅臂 J1/J5 同向往复并返回起点",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "arm"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.core.motion.two_joint_shake.prepare",
+    "success_checks": [
+      "vendor joint limits; planner sweep, observed cycles, return and sync error recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
+  },
+  "motion.move_target": {
+    "name": "motion.move_target",
+    "description": "直接平滑发送所选臂 TCP 目标，另一臂保持；不调用 IK/MoveIt",
+    "implementation": "available",
+    "effect": "motion",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "frame": {
+          "type": "string",
+          "enum": [
+            "left_neutral",
+            "right_neutral"
+          ]
+        },
+        "position_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "quaternion_xyzw": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "speed_m_s": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.05
+        },
+        "calibration_id": {
+          "type": "string",
+          "pattern": "[a-f0-9]{64}"
+        }
+      },
+      "required": [
+        "arm",
+        "frame",
+        "position_m",
+        "quaternion_xyzw",
+        "calibration_id"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": true,
+    "source": "bright2.capabilities.motion.move_target / bright2.adapters.ex001.direct.run",
+    "success_checks": [
+      "same calibration and matched arm/frame",
+      "paired neutral link6 commands with TCP compensation",
+      "fresh feedback arrival within 10 mm and 3 degrees; request deduplication"
+    ],
+    "limitations": [
+      "no offline IK, reachability or collision path planning",
+      "command interpolation is not a guarantee of actual straight-line tracking",
+      "zero TCP offset; does not open/close gripper; grasp_confirmed=false"
+    ],
+    "validation": "offline tests and read-only interface inspection; physical acceptance pending: docs/STATUS.md"
+  },
   "gripper.command": {
     "name": "gripper.command",
-    "description": "所选左/右夹爪张开或闭合，保留本会话控制器",
+    "description": "所选左/右夹爪张开或闭合，保留夹爪控制器",
     "implementation": "available",
     "effect": "motion",
     "handler": "session",
@@ -488,6 +699,9 @@
             "open",
             "close"
           ]
+        },
+        "open_feedback_only": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -496,7 +710,7 @@
       ],
       "additionalProperties": false
     },
-    "requires_session": true,
+    "requires_session": false,
     "requires_execute": true,
     "source": "bright2.adapters.ex001.gripper.Gripper.execute",
     "success_checks": [
@@ -601,5 +815,71 @@
     "success_checks": [],
     "limitations": [],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
+  },
+  "motion.plan_center_cup": {
+    "name": "motion.plan_center_cup",
+    "description": "持盅沿桌面移向双臂前向中线，再落盅",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "arm"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.adapters.ex001.shake_setup.center",
+    "success_checks": [
+      "table-relative placement path; initial gripper position and release rim height recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
+  },
+  "motion.plan_side_regrasp": {
+    "name": "motion.plan_side_regrasp",
+    "description": "张爪从落盅位置侧退、绕杯转向并侧向进近",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        }
+      },
+      "required": [
+        "arm"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.adapters.ex001.shake_setup.regrasp",
+    "success_checks": [
+      "completed open command and native approach path; gripper position and available shake travel recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
   }
 }

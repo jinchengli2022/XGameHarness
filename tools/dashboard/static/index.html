@@ -1,0 +1,39 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5f1"><title>Harness · 工作空间观测台</title><link rel="stylesheet" href="/style.css"><script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script></head>
+<body><header><div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><b>Harness</b><span class="brandline"></span><span>机械臂观测台</span></div><div class="device"><span id="connection" class="status"><i></i>连接中</span><span class="machine">EX001</span></div></header>
+<main><div class="headline"><div><h1>工作空间</h1><p>双臂位姿与桌面任务</p></div><span class="clock" id="clock">––:––:––</span></div>
+<section class="panel historyPanel" aria-label="阶段记录"><label for="runSelect">阶段记录</label><select id="runSelect"><option value="">实时观测</option></select>
+<button type="button" id="copyRun" class="action" disabled>复制阶段记录</button><span id="copyStatus" class="note" role="status"></span>
+<textarea id="copyText" aria-label="手动复制阶段记录" rows="6" readonly hidden></textarea>
+<div id="playback" hidden><div class="transport"><button id="previous" aria-label="上一步">上一步</button><button id="play">播放</button><button id="next" aria-label="下一步">下一步</button><input type="range" id="seek" aria-label="回放进度" min="0" value="0" step="0.01"><output id="elapsed"></output></div>
+<label for="eventSelect">事件</label> <select id="eventSelect"></select></div><div id="recordNote" class="note" role="status"></div></section>
+<section class="panel controlPanel" aria-labelledby="controlTitle">
+<div class="sectionHead"><h2 id="controlTitle">真机阶段控制</h2><span id="commandStatus" class="note" role="status"></span></div>
+<div class="commandOptions">
+<label>手臂 <select id="commandArm"><option value="">选择手臂</option><option value="left">左臂</option><option value="right">右臂</option></select></label>
+<label><input type="checkbox" id="commandDebug"> 调试限速 <code>--debug</code></label>
+<label>04 抬升高度 <input id="commandHeight" type="number" step="any" min="0" inputmode="decimal"> mm</label>
+</div>
+<div class="stageButtons" aria-label="启动阶段">
+<button type="button" disabled data-task="release_and_home">00 松爪复位</button>
+<button type="button" disabled data-task="grasp_cup">01 抓取骰盅</button>
+<button type="button" disabled data-task="cover_dice">02 罩住骰子</button>
+<button type="button" disabled data-task="shake_cup">03 摇盅</button>
+<button type="button" disabled data-task="reveal_and_read_dice">04 揭盅读点</button>
+<button type="button" id="interruptRun" disabled>中断网页运行</button>
+</div>
+<div class="note" id="commandNote" role="status"></div>
+</section>
+<section class="panel consolePanel" aria-labelledby="consoleTitle">
+<div class="sectionHead"><h2 id="consoleTitle">运行日志</h2><button type="button" class="action" id="copyConsole" disabled>复制日志</button></div>
+<div id="consoleRun" class="note"></div>
+<textarea id="consoleOutput" aria-label="运行日志内容" rows="7" readonly spellcheck="false" placeholder="阶段开始后在这里显示日志。"></textarea>
+<div id="consoleNotice" class="note" role="status"></div>
+</section>
+<div class="layout"><section class="viewport"><div id="scene"><div class="sceneTop"><span class="viewTitle"><b>3D</b> 空间视图</span><div class="views" aria-label="视角"><button data-view="iso" aria-pressed="true">透视</button><button data-view="top" aria-pressed="false">俯视</button><button data-view="front" aria-pressed="false">正视</button></div></div><div class="scale">网格 <strong>100 mm</strong></div><div class="sceneTools"><button id="fit" title="适配全部对象" aria-label="适配全部对象">适配</button><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">−</button></div><div id="sceneMessage" role="status"></div></div>
+<div class="legend"><span><i class="dot left"></i>左臂</span><span><i class="dot right"></i>右臂</span><span><i class="dot cup"></i>骰盅</span><span><i class="dot die"></i>白骰</span><span><i class="dot rejected"></i>候选未通过</span><span><i class="dot feasible"></i>可行候选</span><span><i class="dot selected"></i>求解选定</span><span><i class="dot entry"></i>规划进近</span><span><i class="dot target"></i>规划终点 / 请求点</span><span><i class="dot zone"></i>结算区</span></div><div class="foot">拖动旋转 · 滚轮缩放 · 右键平移 <span>原点为双臂基座中点</span></div></section>
+<aside><section class="panel stageCard"><div class="sectionHead"><h2>阶段状态</h2><span id="stageflag" class="pill">等待数据</span></div><h3 id="stageName">读取中</h3><div class="kv"><span>原子动作</span><b id="step">—</b></div><div class="kv"><span>操作手臂</span><b id="arm">—</b></div><div class="kv"><span>控制模式</span><b id="mode">—</b></div><div id="stageDetail"></div></section>
+<section class="panel"><div class="sectionHead"><h2>位置读数</h2><small>单位 mm</small></div><table><thead><tr><th scope="col">对象</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="coords"></tbody></table><p class="note" id="targetNote"></p></section>
+<section class="panel"><div class="sectionHead"><h2>结算区</h2><button class="link" id="edit">设置区域 ↗</button></div><div id="zoneInfo" class="soft">尚未设置</div></section></aside></div>
+<div class="bottom"><section class="panel"><div class="sectionHead"><h2>视觉观测</h2><div class="visionTools"><label><input id="autoLocate" type="checkbox"> 空闲时每 30 秒</label><button class="action" id="locate">更新物体定位</button></div></div><div id="observations"></div><div id="actionNote" class="note" role="status"></div></section><section class="panel"><div class="sectionHead"><h2>夹爪朝向</h2><small>TCP 局部轴</small></div><div class="focus"><button id="focus-left" class="action" disabled>查看左爪</button> <button id="focus-right" class="action" disabled>查看右爪</button></div><div class="axes"><span><b>X</b> 指向前方</span><span><b>Y</b> 横向</span><span><b>Z</b> 工具上方</span></div><div class="note">主坐标系 +X 朝桌子，+Y 朝机器人左侧，+Z 向上。</div></section></div></main>
+<dialog id="dialog"><form id="zoneForm"><h2>设置结算区域</h2><p>以双臂基座中点为原点，输入桌面矩形的中心和尺寸，单位 mm。</p><div class="fields" id="fields"></div><p id="formError" class="warn" role="alert"></p><div class="buttons"><button type="button" id="cancel">取消</button><button type="submit" class="primary">保存区域</button></div></form></dialog>
+<script type="module" src="/app.js"></script></body></html>

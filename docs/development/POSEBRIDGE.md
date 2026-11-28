@@ -1,6 +1,6 @@
 # 骰盅单次定位与只读目标预览
 
-在 xr 主机 `/home/xr/workspace/BRIGHT2` 运行：
+在 xr 主机 `/home/xr/code/harness` 运行：
 
 ```bash
 bash tools/dev/request_object_pose.sh --check-config
@@ -50,11 +50,11 @@ p_neutral_tcp = T_neutral_object @ [offset_object_x, offset_object_y, offset_obj
 
 ## 只读检查
 
-- 入口共用 `/tmp/bright2-aruco-reach.lock`，与其他项目运动/规划入口互斥；要求当前 mode=1、ready=true。不会为了满足条件主动停机或切换模式。
+- 只读预览不申请全局控制文件锁；要求当前 mode=1、ready=true。不会为了满足条件主动停机或切换模式。
 - 身体须处于项目标定位：lift=0.40 m、head pitch=0.24/yaw=0。推理等待及规划时持续处理 ROS 反馈，拒绝身体偏离或双臂相对起始变化超过 0.015 rad；IK/重定时在计算线程运行，主线程继续检查状态。状态和反馈超时采用现有门限。
 - 校验响应状态、骰盅类别、请求 ID、有限刚体矩阵、正深度及时间戳。失败不沿用旧观测。仅 `estimated` 产生位姿。
-- 返回图像必须晚于本次初始快照，并匹配同时间戳 CameraInfo；机械臂/关节反馈最大相差 80 ms。检查内参、畸变模型、图像尺寸和厂商标定源文件 SHA256。采集时的反馈与当前反馈都要符合静止要求。
-- 观测年龄使用本机单调时钟及独立订阅的 CameraInfo 接收时间检查，并同时检查客户端报告的采集延迟；这是接收时间尺度，不声称传感器曝光时刻的精密延迟。规划完成后再检查时效。物体在等待期间是否移动无法仅靠机器人反馈判断，因此报告不授权运动。
+- 返回图像必须晚于本次初始快照，固定 CameraInfo 按光学坐标系、尺寸和标定内容匹配；机械臂/关节反馈最大相差 80 ms。检查内参、畸变模型、图像尺寸和厂商标定源文件 SHA256。采集时的反馈与当前反馈都要符合静止要求。
+- 观测年龄使用本机单调时钟及与图像同步的关节反馈接收时间及其时间差检查，并同时检查客户端报告的采集延迟；这是接收时间尺度，不声称传感器曝光时刻的精密延迟。规划完成后再检查时效。物体在等待期间是否移动无法仅靠机器人反馈判断，因此报告不授权运动。
 - 默认只转换位姿；目标配置后检查 URDF 正解与 neutral 反馈一致，再做逆解、MoveIt 规划和平滑重定时。失败报告使目标失效，不显示成可用预览。
 
 ## 输出与维护
@@ -71,7 +71,7 @@ p_neutral_tcp = T_neutral_object @ [offset_object_x, offset_object_y, offset_obj
 离线回归：
 
 ```bash
-BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v
+PYTHONPATH="$PWD/src" BRIGHT2_VENDOR_ROOT="$PWD/.build/vendor-snapshot" .venv/bin/python -m unittest discover -s tests -v
 ```
 
 真实感知、只读规划及尚未验证事项见 [STATUS](../STATUS.md) 最新记录。真实感知成功不等于物理定位精度或夹取成功。

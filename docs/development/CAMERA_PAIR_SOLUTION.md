@@ -2,7 +2,7 @@
 
 ## 保存的结果
 
-机器人主机持久文件：`/home/xr/workspace/BRIGHT2/calibration/head-camera-pairs-20261127.json`。本地工作区同步保存同名文件；没有覆盖 `/opt/xr/config/calibration`。
+机器人主机持久文件：`/home/xr/code/harness/calibration/head-camera-pairs-20261127.json`。本地工作区同步保存同名文件；没有覆盖 `/opt/xr/config/calibration`。
 
 来源：`session-20261127-222046-819201`，12 个位置 × 5 帧。位置 1/2/3/5/6/7/9/10/11 共 45 帧用于拟合，位置 4/8/12 共 15 帧独立验证；所有样本通过记录和几何质量检查，没有按验证结果筛掉位置。固定现有内参，针孔头相机和鱼眼手腕相机分别使用对应畸变模型。左右各自联合优化一个相机间变换和每帧标记位姿，soft-L1 稳健损失、按位置平衡权重。验证位置完全不参与优化。
 

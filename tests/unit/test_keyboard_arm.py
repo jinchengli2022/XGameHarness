@@ -89,17 +89,19 @@ class KeyboardArmTests(unittest.TestCase):
         for step, angle in [(0, 1), (11, 1), (5, 0), (5, 3), (float('nan'), 1), (5, float('inf'))]:
             with self.assertRaises(ValueError): kb.validate_steps(step, angle)
 
-    def test_joint_feedback_staleness_and_inactive_drift_abort(self):
+    def test_stale_feedback_aborts_and_joint_drift_is_recorded(self):
         robot = kb.KeyboardRobot.__new__(kb.KeyboardRobot)
+        robot.held_joint_peaks = {}
         robot.stationary_arm_hold = {'right_arm_joint1': 0.}; robot.fixed_step = {'left_arm_joint1': 0.}
         for joint in ('right_arm_joint1', 'left_arm_joint1'):
             state = dict(self.start); state[joint] = .016
             with patch.object(kb.HomeRobot, 'check_body', return_value=state):
-                with self.assertRaisesRegex(RuntimeError, '非活动关节'): robot.check_body()
+                self.assertEqual(robot.check_body(), state)
+                self.assertEqual(robot.held_joint_peaks[joint], .016)
         with patch.object(kb.HomeRobot, 'check_body', side_effect=RuntimeError('stale')):
             with self.assertRaisesRegex(RuntimeError, 'stale'): robot.check_body()
         current = dict(self.start); current['left_arm_joint5'] = .004
-        with self.assertRaisesRegex(RuntimeError, '位置变化'): kb.require_same_start(current, self.start)
+        self.assertEqual(kb.start_drift(current, self.start)['max_abs_delta_rad'], .004)
 
     def test_busy_keys_discard_direction_but_stop_and_eof_abort(self):
         read_fd, write_fd = os.pipe()
@@ -178,7 +180,7 @@ class KeyboardArmTests(unittest.TestCase):
         class Client:
             def __init__(self, *args): pass
             def wait_for_server(self, **kwargs): return True
-            def send_goal_async(self, request): calls.append('send'); return Future(Handle())
+            def send_goal_async(self, request, feedback_callback): calls.append('send'); return Future(Handle())
             def destroy(self): calls.append('destroy')
         class Goal:
             def __init__(self):

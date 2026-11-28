@@ -142,10 +142,10 @@ class PoseBridgeTests(unittest.TestCase):
 
     def test_capture_timestamp_intrinsics_and_frame_checks(self):
         initial = dict.fromkeys(ARM_NAMES, 0.); initial.update(HOME_BODY)
-        info = message(12, k=np.eye(3).ravel().tolist(), d=[0.] * 5, width=1280, height=720,
+        info = message(4, k=np.eye(3).ravel().tolist(), d=[0.] * 5, width=1280, height=720,
                        distortion_model="rational_polynomial")
         joints = message(12.01, name=list(initial), position=list(initial.values()))
-        messages = {"info": [(10., info)], "joints": [(10., joints)]}
+        messages = {"info": [(2., info)], "joints": [(10., joints)]}
         for side in ("left", "right"):
             p = message(12.01, pose=SimpleNamespace(position=SimpleNamespace(x=0, y=0, z=0),
                                                    orientation=SimpleNamespace(x=0, y=0, z=0, w=1)))
@@ -154,6 +154,15 @@ class PoseBridgeTests(unittest.TestCase):
         robot = SimpleNamespace(messages=messages, initial=initial)
         matched = match_capture(robot, response(), solution(), DEFAULT_POSEBRIDGE, 11)
         self.assertAlmostEqual(matched["skew_ms"]["joints"], 10)
+        self.assertAlmostEqual(matched["camera_received_monotonic"], 9.99)
+        from bright2.capabilities.observation import fresh_snapshot
+        snap = {"info": info, "stamp": 12.}
+        robot.messages["image"] = [(9., message(11.))]
+        def snapshot(*, after_stamp):
+            self.assertEqual(after_stamp, 11.)
+            return snap
+        robot.snapshot = snapshot
+        self.assertIs(fresh_snapshot(SimpleNamespace(robot=robot, solution=solution())), snap)
         with self.assertRaises(RuntimeError):
             match_capture(robot, response(), solution(), DEFAULT_POSEBRIDGE, 13)
         for bad in (dict(response(), timestamp_ms=12500), dict(response(), width=640)):

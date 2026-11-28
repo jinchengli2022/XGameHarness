@@ -1,0 +1,15 @@
+[Unit]
+Description=Harness robot workspace observer
+After=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/harness
+ExecStart=%h/code/harness/.venv/bin/python -u tools/dashboard/server.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OPENBLAS_NUM_THREADS=1
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

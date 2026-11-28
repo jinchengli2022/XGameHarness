@@ -30,14 +30,14 @@ T_destination_source(t) = inverse(T_head_destination(t)) @ T_head_source(t)
 
 ```bash
 # 获取同步的三路图像、机械臂反馈，预测 ArUco 在另外两路图像中的位置。
-bash /home/xr/workspace/BRIGHT2/tools/dev/inspect_frames.sh
+bash /home/xr/code/harness/tools/dev/inspect_frames.sh
 
 # 只转换三维点，不移动机械臂；以下数值仅用于检查。
-bash /home/xr/workspace/BRIGHT2/tools/dev/inspect_frames.sh \
+bash /home/xr/code/harness/tools/dev/inspect_frames.sh \
   --from-frame head_camera --to-frame right_neutral --point 0 0 0.6
 
 # 转换完整位姿：XYZ（米）+ RPY（弧度）。
-bash /home/xr/workspace/BRIGHT2/tools/dev/inspect_frames.sh \
+bash /home/xr/code/harness/tools/dev/inspect_frames.sh \
   --from-frame left_camera --to-frame right_camera --xyzrpy 0 0 0.3 0 0 0
 ```
 

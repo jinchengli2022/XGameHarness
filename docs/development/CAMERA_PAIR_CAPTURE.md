@@ -7,7 +7,7 @@
 在机器人主机的交互终端运行：
 
 ```bash
-cd /home/xr/workspace/BRIGHT2
+cd /home/xr/code/harness
 bash tools/dev/capture_camera_pairs.sh
 ```
 
@@ -51,7 +51,7 @@ position-001/
 
 ```bash
 bash tools/dev/capture_camera_pairs.sh --frames 8 --min-valid 5
-bash tools/dev/capture_camera_pairs.sh --output /home/xr/workspace/BRIGHT2/.build/my-new-capture
+bash tools/dev/capture_camera_pairs.sh --output /home/xr/code/harness/.build/my-new-capture
 ```
 
 若脚本提示头部/双臂变化，应恢复原姿态或退出新开会话，不要将不同机械臂姿态混进静态相机对拟合。以后进行手眼标定时，需要专门记录多个机械臂姿态和相机观测；那是独立采集流程。

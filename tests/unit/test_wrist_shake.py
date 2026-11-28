@@ -126,7 +126,7 @@ class WristShakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'position limits'):
             build(self.start, self.models, 'left', 10, 1, 3, self.limits)
 
-    def test_sweep_rejects_movement_of_other_joints(self):
+    def test_sweep_records_movement_of_other_joints(self):
         class Planner:
             extra = 0.
             def plan(self, group, start, goal):
@@ -136,8 +136,8 @@ class WristShakeTests(unittest.TestCase):
                 return result
         planner = Planner(); verify_sweep(planner, self.start, 'left', .1)
         planner.extra = .001
-        with self.assertRaisesRegex(ValueError, 'other joints'):
-            verify_sweep(planner, self.start, 'left', .1)
+        sweep = verify_sweep(planner, self.start, 'left', .1)
+        self.assertEqual(sweep['max_inactive_position_delta_rad'], .001)
 
     def test_feedback_counts_full_positive_negative_cycles(self):
         samples = []

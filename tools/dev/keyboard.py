@@ -1,3 +1,4 @@
+from bright2.core.calibration import validate_urdf_model, validate_fixed_body
 from bright2.adapters.ex001.body import HomeRobot
 import argparse
 from contextlib import contextmanager
@@ -28,7 +29,7 @@ from bright2.core.motion.arm import validate_steps
 from bright2.core.motion.arm import validate_absolute_target
 from bright2.core.motion.arm import make_absolute_goal
 from bright2.core.motion.arm import plan_absolute_target
-from bright2.core.motion.arm import require_same_start
+from bright2.core.motion.arm import start_drift
 from bright2.core.motion.arm import make_goal
 from bright2.core.motion.arm import inspect_jog
 from bright2.core.motion.arm import checked_compute
@@ -150,7 +151,7 @@ def run(args):
     if args.execute and args.preview_key:
         raise ValueError('--preview-key 不能与 --execute 同用')
     raw = args.solution.read_bytes(); solution = json.loads(raw)
-    if solution['status'] != 'static_camera_pairs_candidate':
+    if solution['status'] not in ('static_camera_pairs_candidate', 'urdf_fixed_camera'):
         raise ValueError('unsupported calibration')
     for name, expected in solution['reference_snapshot']['source_sha256'].items():
         if hashlib.sha256((Path('/opt/xr/config/calibration') / name).read_bytes()).hexdigest() != expected:
@@ -162,12 +163,18 @@ def run(args):
               'target_orientation': getattr(args, 'target_orientation', 'auto'),
               'target_left_neutral_m': None if target is None else target.tolist()}
     def save():
+        if robot is not None and report['events']:
+            event = report['events'][-1]
+            event['max_held_joint_delta_rad'] = dict(robot.held_joint_peaks)
+            if getattr(robot, 'execution_start_drift', None) is not None:
+                event['controller_start_drift'] = robot.execution_start_drift
         (args.output / 'keyboard.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     def interrupted(*_): raise KeyboardInterrupt('signal / terminal disconnected')
     signals = {s: signal.signal(s, interrupted) for s in (signal.SIGTERM, signal.SIGHUP)}
     robot = None; gripper = None; enabled = False; result = 0
     try:
         robot = KeyboardRobot(); gripper = Gripper(robot); xml = robot.description()
+        validate_urdf_model(solution, xml)
         (args.output / 'robot.urdf').write_text(xml)
         deadline = time.monotonic() + 10
         while (not robot.messages['joints'] or robot.mode is None) and time.monotonic() < deadline: robot.spin()
@@ -227,6 +234,8 @@ def run(args):
                             continue
                         robot.busy = True
                         state = {n: v for n, v in robot.check_body().items() if n in names}
+                        robot.held_joint_peaks.clear()
+                        robot.execution_start_drift = None
                         event = {'key': key, 'kind': 'wrist_shake', 'start': state, 'status': 'planning'}
                         report['events'].append(event); save()
                         try:
@@ -245,30 +254,34 @@ def run(args):
                             event['status'] = 'cancelled'; save()
                             print('已取消试摇，保持当前夹爪命令。', flush=True); continue
                         try:
-                            robot.spin(); require_same_start(robot.check_body(), state)
+                            robot.spin()
+                            event['pre_execution_drift'] = start_drift(robot.check_body(), state)
                             grip_now = keyboard_shake.require_closed_session(robot, gripper)
-                            if abs(grip_now['position_rad']-grip_start['position_rad']) > keyboard_shake.GRIPPER_DRIFT_LIMIT:
-                                raise RuntimeError('规划后夹爪位置变化，拒绝试摇，请现场检查抓持')
+                            event['pre_execution_drift']['gripper_delta_rad'] = grip_now['position_rad']-grip_start['position_rad']
                             event['status'] = 'executing'; report['executed'] = True; save()
                             keyboard_shake.execute(robot, gripper, trajectory, state, info, event)
                         except (Exception, KeyboardInterrupt) as exc:
                             event.update(status='interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed', error=str(exc))
                             save(); raise
                         event['status'] = 'shake_complete'; save()
-                        print('试摇完成，已回到起始腕角；夹爪保持闭合命令，继续键盘操作。', flush=True)
+                        print('试摇轨迹执行完成，周期数和返回腕角已记录，继续键盘操作。', flush=True)
                         continue
                     if key in GRIPPER_KEYS:
                         robot.busy = True
                         state = robot.check_body()
+                        robot.held_joint_peaks.clear()
+                        robot.execution_start_drift = None
                         event = {'key': key, 'kind': 'left_gripper', 'status': 'preparing',
                                  'action': 'open' if key == 'o' else 'close', 'start': state, 'feedback': {}}
                         report['events'].append(event); save()
                         event['interfaces'] = gripper.verify()
-                        robot.spin(); require_same_start(robot.check_body(), state)
+                        robot.spin()
+                        event['pre_execution_drift'] = start_drift(robot.check_body(), state)
                         if not enabled:
                             enabled = True; robot.guard = False
                             robot.enable_test(); robot.active = True; robot.guard = True
-                        robot.spin(); require_same_start(robot.check_body(), state)
+                        robot.spin()
+                        event['after_enable_start_drift'] = start_drift(robot.check_body(), state)
                         robot.fixed_step = {n: state[n] for n in ARM_NAMES}
                         # Include right gripper in the drift guard when available.
                         if 'right_arm_gripper' in state:
@@ -291,6 +304,8 @@ def run(args):
                     if key not in TRANSLATION_KEYS and key not in JOINT_KEYS and key != 'g': continue
                     robot.busy = True
                     state = {n: v for n, v in robot.check_body().items() if n in names}
+                    robot.held_joint_peaks.clear()
+                    robot.execution_start_drift = None
                     event = {'key': key, 'joint': joint, 'start': state, 'status': 'planning'}
                     report['events'].append(event); save()
                     # A rejected plan is recoverable; failures after enabling stop the session.
@@ -313,15 +328,17 @@ def run(args):
                         if confirmation != 'y':
                             event['status'] = 'cancelled'; save()
                             print('已取消本次绝对目标，没有发送轨迹。', flush=True); continue
-                    robot.spin(); require_same_start(robot.check_body(), state)
+                    robot.spin()
+                    event['pre_execution_drift'] = start_drift(robot.check_body(), state)
                     if not enabled:
                         enabled = True; robot.guard = False
                         robot.enable_test()
                         robot.active = True; robot.guard = True
-                    robot.spin(); require_same_start(robot.check_body(), state)
+                    robot.spin()
+                    event['after_enable_start_drift'] = start_drift(robot.check_body(), state)
                     robot.fixed_step = {n: state[n] for n in ARM_NAMES if n not in goal}
                     report['executed'] = True; event['status'] = 'executing'; save()
-                    robot.execute(trajectory, state, end)
+                    robot.execute(trajectory, state, {n: end[n] for n in goal})
                     try:
                         event['feedback'] = wait_arrival(robot, models, base_arm, goal, info, args.step_mm, args.joint_deg)
                     except ArrivalNotReached as exc:
