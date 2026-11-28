@@ -204,7 +204,7 @@ def wait_arrival(robot, models, base_arm, goal, info, step_mm, joint_deg):
     limits = {'tcp_error_m': min(.002, step_mm / 1000 * .4), 'orientation_error_deg': 1.,
               'joint_error_rad': math.radians(joint_deg * .4), 'timeout_s': 3., 'stable_s': .2}
     if info['kind'] == 'absolute_target':
-        limits.update(tcp_error_m=TCP_TARGET_TOLERANCE_M,
+        limits.update(tcp_error_m=info.get('arrival_tcp_tolerance_m', TCP_TARGET_TOLERANCE_M),
                       orientation_error_deg=info.get('arrival_orientation_limit_deg', TCP_MAX_ORIENTATION_CHANGE_DEG))
         if info.get('arrival_axis_tilt_limit_deg') is not None:
             limits['axis_tilt_deg'] = info['arrival_axis_tilt_limit_deg']

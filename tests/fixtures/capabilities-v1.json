@@ -509,27 +509,6 @@
     ],
     "validation": "existing_kernel; adapter evidence and limits: docs/STATUS.md"
   },
-  "table.estimate": {
-    "name": "table.estimate",
-    "description": "获取可供任务使用的桌面法线和有效边界",
-    "implementation": "not_implemented",
-    "effect": "read",
-    "handler": "placeholder",
-    "input_schema": {
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    },
-    "requires_session": false,
-    "requires_execute": false,
-    "source": "",
-    "success_checks": [],
-    "limitations": [
-      "已有 ArUco 测量，尚未接入任务几何及边界验收"
-    ],
-    "validation": "not_implemented"
-  },
   "dice.select_white": {
     "name": "dice.select_white",
     "description": "选择白骰、排除红骰并维护目标身份",
@@ -667,45 +646,6 @@
     "success_checks": [],
     "limitations": [
       "缺重定向技能及杯口朝向检查"
-    ],
-    "validation": "not_implemented"
-  },
-  "motion.plan_linear": {
-    "name": "motion.plan_linear",
-    "description": "沿指定坐标系方向保持姿态直线运动",
-    "implementation": "not_implemented",
-    "effect": "plan",
-    "handler": "placeholder",
-    "input_schema": {
-      "type": "object",
-      "properties": {
-        "frame": {
-          "type": "string",
-          "enum": [
-            "table"
-          ]
-        },
-        "delta_m": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          },
-          "minItems": 3,
-          "maxItems": 3
-        }
-      },
-      "required": [
-        "frame",
-        "delta_m"
-      ],
-      "additionalProperties": false
-    },
-    "requires_session": false,
-    "requires_execute": false,
-    "source": "",
-    "success_checks": [],
-    "limitations": [
-      "现有到点不约束完整笛卡尔直线"
     ],
     "validation": "not_implemented"
   },
@@ -1074,28 +1014,6 @@
     "requires_session": false,
     "requires_execute": false,
     "source": "tools/dev/test_aruco_reach.sh",
-    "success_checks": [],
-    "limitations": [
-      "not callable through agent call; close session before independent motion tools",
-      "read the corresponding runbook; defaults differ"
-    ],
-    "validation": "see STATUS and native run artifacts"
-  },
-  "legacy.table_survey": {
-    "name": "legacy.table_survey",
-    "description": "已有只读 ArUco 桌面测量",
-    "implementation": "legacy_entrypoint",
-    "effect": "read",
-    "handler": "legacy",
-    "input_schema": {
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    },
-    "requires_session": false,
-    "requires_execute": false,
-    "source": "tools/dev/calibrate_table.sh",
     "success_checks": [],
     "limitations": [
       "not callable through agent call; close session before independent motion tools",

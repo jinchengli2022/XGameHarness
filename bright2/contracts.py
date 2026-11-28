@@ -127,3 +127,11 @@ BOOL = {"type": "boolean"}
 FRAME = enum("head_camera", "left_neutral", "right_neutral")
 
 SHA = {"type": "string", "pattern": "[a-f0-9]{64}"}
+
+
+def capability(name, description, effect, schema, *, source, checks, limitations):
+    """Domain-owned metadata for implemented, session-bound capabilities."""
+    return dict(name=name, description=description, implementation="available", effect=effect,
+                handler="session", input_schema=schema, requires_session=True,
+                requires_execute=effect == "motion", source=source, success_checks=checks,
+                limitations=limitations, validation="offline_tests; physical acceptance pending: docs/STATUS.md")

@@ -9,7 +9,7 @@ EXPECTED = {
     '.': 'AGENTS.md README.md config.example.json config.local.json bright2 tasks experiments tools docs tests calibration',
     'bright2': 'contracts.py agent capabilities execution core adapters',
     'bright2/agent': '__main__.py cli.py client.py',
-    'bright2/capabilities': 'registry.py robot.py observation.py perception.py frames.py motion.py gripper.py session.py table.py cup.py dice.py game.py task.py',
+    'bright2/capabilities': 'registry.py robot.py observation.py perception.py frames.py motion.py gripper.py session.py cup.py dice.py game.py task.py',
     'bright2/execution': 'dispatcher.py session.py plans.py journal.py guards.py rpc.py',
     'bright2/core': 'interfaces.py frames.py calibration.py kinematics.py motion',
     'bright2/adapters': 'ex001 posebridge docker.py wallx',

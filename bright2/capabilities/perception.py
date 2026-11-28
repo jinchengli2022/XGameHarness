@@ -69,6 +69,11 @@ def finish_observation(self, context, response):
                 raise CapabilityError("INVALID_CUP_GEOMETRY", "Cup opening direction is not a unit vector")
             data[key] = values.tolist()
     atomic_json(self.work / "observations" / context["token"] / "pose.json", data)
+    if not hasattr(self, 'object_observations'):
+        self.object_observations = {}
+    self.object_observations[context['token']] = {
+        'data': data, 'object': context['object'], 'initial': dict(context['initial']),
+        'expires': time.monotonic() + max(0., settings['max_pose_age_s']-age)}
     return data
 
 def read(self, name, args):

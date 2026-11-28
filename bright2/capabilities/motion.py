@@ -30,8 +30,7 @@ CAPABILITIES = [{'name': 'motion.plan_target',
   'effect': 'plan',
   'handler': 'session',
   'input_schema': {'type': 'object',
-                   'properties': {'key': {'type': 'string',
-                                          'enum': ['w', 's', 'a', 'd', 'r', 'f', '[', ']']},
+                   'properties': {'key': {'type': 'string', 'enum': ['w', 's', 'a', 'd', 'r', 'f', '[', ']']},
                                   'joint': {'type': 'integer', 'minimum': 1, 'maximum': 6},
                                   'step_mm': {'type': 'number', 'minimum': 1, 'maximum': 10},
                                   'joint_deg': {'type': 'number', 'minimum': 0.2, 'maximum': 2}},
@@ -74,8 +73,7 @@ CAPABILITIES = [{'name': 'motion.plan_target',
   'requires_session': True,
   'requires_execute': False,
   'source': 'desktop_home.execute_home / aruco_reach.prepare_home',
-  'success_checks': ['existing project-home interfaces and feedback checks',
-                     'caller declares empty hands'],
+  'success_checks': ['existing project-home interfaces and feedback checks', 'caller declares empty hands'],
   'limitations': ['explicit independent home only; not automatic session exit',
                   'load declaration is not a grasp sensor'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'},
@@ -85,8 +83,7 @@ CAPABILITIES = [{'name': 'motion.plan_target',
   'effect': 'motion',
   'handler': 'session',
   'input_schema': {'type': 'object',
-                   'properties': {'plan_id': {'type': 'string',
-                                              'pattern': '[A-Za-z0-9][A-Za-z0-9_-]{0,79}'}},
+                   'properties': {'plan_id': {'type': 'string', 'pattern': '[A-Za-z0-9][A-Za-z0-9_-]{0,79}'}},
                    'required': ['plan_id'],
                    'additionalProperties': False},
   'requires_session': True,
@@ -99,24 +96,19 @@ CAPABILITIES = [{'name': 'motion.plan_target',
                   'request ID is required; query after transport uncertainty'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'},
  {'name': 'motion.plan_linear',
-  'description': '沿指定坐标系方向保持姿态直线运动',
-  'implementation': 'not_implemented',
-  'effect': 'plan',
-  'handler': 'placeholder',
-  'input_schema': {'type': 'object',
-                   'properties': {'frame': {'type': 'string', 'enum': ['table']},
-                                  'delta_m': {'type': 'array',
-                                              'items': {'type': 'number'},
-                                              'minItems': 3,
-                                              'maxItems': 3}},
-                   'required': ['frame', 'delta_m'],
-                   'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': '',
-  'success_checks': [],
-  'limitations': ['现有到点不约束完整笛卡尔直线'],
-  'validation': 'not_implemented'},
+  'description': '沿 base_link 或 left_neutral 指定方向保持姿态直线运动',
+  'implementation': 'available', 'effect': 'plan', 'handler': 'session',
+  'input_schema': {'type': 'object', 'properties': {
+      'frame': {'type': 'string', 'enum': ['base_link', 'left_neutral']},
+      'delta_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3},
+      'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
+      'required': ['frame', 'delta_m', 'calibration_id'], 'additionalProperties': False},
+  'requires_session': True, 'requires_execute': False, 'source': 'core.motion.cartesian.plan_pose',
+  'success_checks': ['same-session calibration; explicit displacement frame',
+      'fixed-pose local IK, native planner and retimed spline line checks', 'live FK path monitoring'],
+  'limitations': ['empty-hand standalone test only; held cup must use Case 1 state machine',
+      'no surveyed tabletop or edge check; no force/contact control'],
+  'validation': 'offline_tests; physical acceptance pending: docs/STATUS.md'},
  {'name': 'legacy.two_joint_shake',
   'description': '已有空手 J1/J5 同步摇动；独立进程完成后切空闲',
   'implementation': 'legacy_entrypoint',
@@ -152,19 +144,6 @@ CAPABILITIES = [{'name': 'motion.plan_target',
   'requires_session': False,
   'requires_execute': False,
   'source': 'tools/dev/test_aruco_reach.sh',
-  'success_checks': [],
-  'limitations': ['not callable through agent call; close session before independent motion tools',
-                  'read the corresponding runbook; defaults differ'],
-  'validation': 'see STATUS and native run artifacts'},
- {'name': 'legacy.table_survey',
-  'description': '已有只读 ArUco 桌面测量',
-  'implementation': 'legacy_entrypoint',
-  'effect': 'read',
-  'handler': 'legacy',
-  'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False},
-  'requires_session': False,
-  'requires_execute': False,
-  'source': 'tools/dev/calibrate_table.sh',
   'success_checks': [],
   'limitations': ['not callable through agent call; close session before independent motion tools',
                   'read the corresponding runbook; defaults differ'],
@@ -212,7 +191,25 @@ def plan(self, name, args):
     self.check_calibration()
     start = self.current()
     grip = self.gripper.state()["position_rad"]
-    if name == "motion.plan_target":
+    if name == "motion.plan_linear":
+        import numpy as np
+        from bright2.core.motion.cartesian import plan_pose
+        if self.load_may_be_held:
+            raise CapabilityError('LOAD_NOT_RELEASED', 'Standalone linear test requires empty hands; use Case 1 for a held cup')
+        if args['calibration_id'] != self.calibration_id:
+            raise CapabilityError('CALIBRATION_MISMATCH', 'Use this session calibration_id')
+        self.check_calibrated_body(start)
+        kin, tcp = self.models['left']
+        initial = self.base_arm @ kin.fk([start[n] for n in kin.names]) @ tcp
+        target = initial.copy()
+        frame_base = np.eye(4) if args['frame'] == 'base_link' else self.base_arm @ kin.zero
+        delta = np.asarray(args['delta_m'])
+        if not .001 <= np.linalg.norm(delta) <= .02:
+            raise CapabilityError('INVALID_INPUT', 'Standalone empty-hand linear trial displacement must be 1..20 mm')
+        target[:3, 3] += frame_base[:3, :3] @ delta
+        trajectory, goal, end, info = plan_pose(self.robot, self.models, self.base_arm, start, target)
+        info.update(frame=args['frame'], displacement_m=args['delta_m'])
+    elif name == "motion.plan_target":
         if args["calibration_id"] != self.calibration_id:
             raise CapabilityError("CALIBRATION_MISMATCH", "Use this session's calibration_id")
         trajectory, goal, end, info = arm.plan_absolute_target(self.robot, self.models, self.base_arm,
@@ -267,12 +264,22 @@ def check_plan(self, plan):
     arm.require_same_start(self.robot.check_body(), plan["start"])
     if abs(self.gripper.state()["position_rad"] - plan["gripper_start"]) > .05:
         raise CapabilityError("GRIPPER_CHANGED", "Gripper moved since planning; inspect and replan")
+    if plan['kind'] == 'case1.step':
+        from bright2.capabilities.task import check_plan as check_case1
+        check_case1(self, plan)
+        if abs(self.gripper.state()['position_rad']-plan['gripper_start']) > .03:
+            raise CapabilityError('GRIPPER_CHANGED', 'Case 1 gripper drift since planning')
+    if plan['kind'] == 'motion.plan_linear' and self.load_may_be_held:
+        raise CapabilityError('LOAD_NOT_RELEASED', 'Standalone linear test requires empty hands')
     if plan["kind"] == "motion.plan_wrist_shake":
         keyboard_shake.require_closed_session(self.robot, self.gripper)
     if plan["kind"] == "motion.plan_home" and self.load_may_be_held:
         raise CapabilityError("LOAD_NOT_RELEASED", "Home cannot follow an unreleased close command")
 
 def execute(self, plan):
+    if plan['kind'] == 'case1.step':
+        from bright2.capabilities.task import execute as execute_case1
+        return execute_case1(self, plan)
     from types import SimpleNamespace
     import uuid
     import bright2.core.motion.arm as arm
@@ -310,6 +317,15 @@ def execute(self, plan):
             else:
                 self.robot.fixed_step = {n: plan["start"][n] for n in ARM_NAMES if n not in plan["goal"]}
                 try:
+                    if plan['kind'] == 'motion.plan_linear':
+                        import numpy as np
+                        from bright2.core.motion.cartesian import line_check
+                        kin, tcp = self.models['left']
+                        def monitor(q):
+                            actual = self.base_arm @ kin.fk([q[n] for n in kin.names]) @ tcp
+                            line_check(actual, np.array(plan['summary']['start_tcp_base']),
+                                       np.array(plan['summary']['target_tcp_base']), tolerance=.003, angle_deg=1.)
+                        self.robot.motion_observer = monitor
                     self.robot.execute(plan["trajectory"], plan["start"], plan["end"])
                     parameters = plan["summary"].get("jog_parameters", {"step_mm": 5., "joint_deg": 1.})
                     event["feedback"] = arm.wait_arrival(self.robot, self.models, self.base_arm,
@@ -319,6 +335,7 @@ def execute(self, plan):
                     raise
                 finally:
                     self.robot.fixed_step = None
+                    self.robot.motion_observer = None
         self.refresh_state()
         event["status"] = "motion_complete"
         feedback = event.get("feedback", {})

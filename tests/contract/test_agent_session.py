@@ -131,7 +131,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.backend.executions, 0)
 
     def test_placeholder_is_side_effect_free(self):
-        result = self.engine.dispatch(request('cup.grasp', {'grasp_plan_id': 'x'}, execute=True))
+        result = self.engine.dispatch(request('cup.upright', {'observation_id': 'x'}, execute=True))
         self.assertEqual(result['status'], 'not_implemented')
         self.assertEqual(self.backend.executions, 0)
         self.assertEqual(self.backend.stops, 0)

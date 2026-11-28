@@ -219,12 +219,6 @@ def project(points,k,d,model):
         return cv2.fisheye.projectPoints(points,np.zeros(3),np.zeros(3),k,d.reshape(4,1))[0].reshape(-1,2)
     return cv2.projectPoints(points,np.zeros(3),np.zeros(3),k,d)[0].reshape(-1,2)
 
-"""Read-only ArUco table survey. No publishers, motion services or API calls.
-
-T_A_B maps coordinates in B into A. Saved arm transforms reproduce the vendor
-projection utility; they are provisional until TCP/hand-eye checks are passed.
-"""
-
 def transform(rotation=None, translation=None):
     result = np.eye(4)
     if rotation is not None:
@@ -232,11 +226,6 @@ def transform(rotation=None, translation=None):
     if translation is not None:
         result[:3, 3] = translation
     return result
-
-def table_from_marker(camera_from_marker, height):
-    # Marker is +height above the physical table. Table origin is directly
-    # below marker center along -marker Z; axes remain marker-aligned.
-    return camera_from_marker @ transform(translation=[0, 0, -height])
 
 def mean_pose(poses):
     u, _, vt = np.linalg.svd(np.mean([p[:3, :3] for p in poses], axis=0))

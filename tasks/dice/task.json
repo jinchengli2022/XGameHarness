@@ -5,7 +5,6 @@
   "sop": "SOP.md",
   "required_capabilities": [
     "motion.plan_linear",
-    "table.estimate",
     "dice.select_white",
     "dice.read_top_face",
     "cup.plan_grasp",
@@ -26,5 +25,34 @@
     "perception.locate_object",
     "frames.transform"
   ],
-  "note": "Requirements only; unavailable checks block dependent steps. No automatic execution."
+  "note": "Requirements only; unavailable checks block dependent steps. No automatic execution.",
+  "cases": {
+    "1": {
+      "executable": true,
+      "mode": "operator_supervised",
+      "physical_validation": "pending",
+      "entrypoint": "bash tools/agent.sh case1 --help",
+      "required_capabilities": [
+        "robot.state",
+        "observation.capture",
+        "perception.locate_object",
+        "dice.select_white",
+        "cup.plan_grasp",
+        "cup.grasp",
+        "grasp.verify",
+        "cup.cover_die",
+        "motion.plan_linear",
+        "cup.reveal",
+        "cup.place",
+        "task.case1.start",
+        "task.case1.status",
+        "task.case1.plan",
+        "task.case1.execute",
+        "task.case1.confirm",
+        "task.case1.preview"
+      ],
+      "coordinate_frame": "left_neutral",
+      "vertical_direction": "base_link +Z"
+    }
+  }
 }

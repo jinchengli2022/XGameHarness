@@ -7,6 +7,8 @@ an offline estimate, not a certified continuous-time Cartesian bound.
 import math
 import numpy as np
 from scipy.interpolate import BPoly
+from bright2.core.motion.constants import ARM_NAMES
+from bright2.core.motion.home import HOME_ZERO_RECOVERY_RAD
 
 MAX_TCP_SPEED=.10
 MAX_JOINT_SPEED=.50
@@ -18,7 +20,7 @@ SPEED_MARGIN=1.10
 
 def retime(times,positions,velocities,accelerations,models,
            max_tcp_speed=MAX_TCP_SPEED,max_joint_speed=MAX_JOINT_SPEED,
-           max_joint_acceleration=MAX_JOINT_ACCELERATION):
+           max_joint_acceleration=MAX_JOINT_ACCELERATION,home_start_recovery=None):
     limits=np.array([max_tcp_speed,max_joint_speed,max_joint_acceleration],dtype=float)
     if not np.isfinite(limits).all() or (limits<=0).any():raise ValueError('invalid motion limits')
     times=np.asarray(times,dtype=float)
@@ -37,7 +39,32 @@ def retime(times,positions,velocities,accelerations,models,
     joint_limits=np.minimum(max_joint_speed,np.concatenate([models[s][0].velocity for s in ('left','right')]))
     if not np.isfinite(joint_limits).all() or (joint_limits<=0).any():raise ValueError('invalid model velocity limits')
     # Polynomial values lie in their Bernstein control-point convex hull.
-    if (curve.c<lower-1e-6).any() or (curve.c>upper+1e-6).any():
+    first_lower, first_upper = lower.copy(), upper.copy()
+    seen = set()
+    for item in home_start_recovery or []:
+        name = item['joint']
+        if name in seen or name not in ARM_NAMES:
+            raise ValueError('invalid home recovery joint: ' + name)
+        seen.add(name)
+        i = ARM_NAMES.index(name)
+        measured = q[0, i]
+        below, above = measured < lower[i], measured > upper[i]
+        boundary = lower[i] if below else upper[i]
+        if (not (below or above) or boundary != 0. or
+                abs(measured - boundary) > HOME_ZERO_RECOVERY_RAD or
+                item['measured_rad'] != measured or item['boundary_rad'] != boundary or
+                item['lower_rad'] != lower[i] or item['upper_rad'] != upper[i]):
+            raise ValueError('invalid zero-boundary home recovery: ' + name)
+        # Only the first segment may be outside the normal limits. Its
+        # Bernstein derivative coefficients must all point into the valid range.
+        inward = np.diff(curve.c[:, 0, i]) * (1. if below else -1.)
+        if (inward < -1e-12).any() or not lower[i] <= q[1, i] <= upper[i]:
+            raise ValueError('home recovery must enter limits monotonically in first segment: ' + name)
+        first_lower[i] = min(lower[i], measured)
+        first_upper[i] = max(upper[i], measured)
+    if ((curve.c[:, 0, :]<first_lower-1e-6).any() or
+            (curve.c[:, 0, :]>first_upper+1e-6).any() or
+            (curve.c[:, 1:, :]<lower-1e-6).any() or (curve.c[:, 1:, :]>upper+1e-6).any()):
         raise ValueError('smooth trajectory joint limit violation')
     if (curve.c<np.minimum(q[:-1],q[1:])-1e-6).any() or (curve.c>np.maximum(q[:-1],q[1:])+1e-6).any():
         raise ValueError('planner derivatives would overshoot segment joint positions')

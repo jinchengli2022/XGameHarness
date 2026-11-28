@@ -16,6 +16,7 @@ from bright2.core.motion.trajectory import MAX_JOINT_SPEED
 from bright2.core.motion.trajectory import MAX_JOINT_ACCELERATION
 from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.motion.constants import TCP_MAX_ORIENTATION_CHANGE_DEG
+from bright2.core.motion.home import home_planning_start
 
 def decode_marker(snapshot,solution):
     import cv2
@@ -36,7 +37,7 @@ def decode_marker(snapshot,solution):
 
 
 def prepare_trajectory(source,start,goal,models,max_tcp_speed=MAX_TCP_SPEED,
-                       max_joint_speed=MAX_JOINT_SPEED,diagnostics=None):
+                       max_joint_speed=MAX_JOINT_SPEED,diagnostics=None,home_start_recovery=None):
     from trajectory_msgs.msg import JointTrajectory
     from trajectory_msgs.msg import JointTrajectoryPoint
     if len(source.joint_names)!=len(set(source.joint_names)) or not set(source.joint_names)<=set(ARM_NAMES):
@@ -64,7 +65,8 @@ def prepare_trajectory(source,start,goal,models,max_tcp_speed=MAX_TCP_SPEED,
     # Begin at the requested resting pose; never insert an unverified 0.2 s move.
     samples[0]=np.array([start[n] for n in ARM_NAMES])
     times,samples,velocities,accelerations,metrics=retime(times,samples,velocities,accelerations,models,
-        max_tcp_speed=max_tcp_speed,max_joint_speed=max_joint_speed,max_joint_acceleration=MAX_JOINT_ACCELERATION)
+        max_tcp_speed=max_tcp_speed,max_joint_speed=max_joint_speed,max_joint_acceleration=MAX_JOINT_ACCELERATION,
+        home_start_recovery=home_start_recovery)
     if diagnostics is not None:diagnostics.update(metrics)
     print(f"轨迹预计 {metrics['duration_s']:.1f} 秒；中间点连续通过，末端停稳。",flush=True)
     for q,t,v,a in zip(samples,times,velocities,accelerations):
@@ -143,7 +145,8 @@ def prepare_reach(robot,solution,xml,output):
     return sequence,target,report
 
 
-def prepare_home(robot,solution,xml):
+def prepare_home(robot,solution,xml,diagnostics=None,*,allow_zero_recovery=False):
+    diagnostics = {} if diagnostics is None else diagnostics
     deadline=time.monotonic()+5
     while not robot.messages["joints"] and time.monotonic()<deadline:robot.spin()
     joints=robot.check_body()
@@ -151,8 +154,24 @@ def prepare_home(robot,solution,xml):
     joints={n:v for n,v in joints.items() if n in names}
     models={side:(ArmKinematics(xml,side),rigid(solution["pairs"][side]["robot_mapping_candidate"]["T_link6_tcp_assumed"])) for side in ("left","right")}
     goal={n:0. for n in ARM_NAMES}
+    planning_start=home_planning_start(joints,models,diagnostics,allow_zero_recovery=allow_zero_recovery)
+    for item in diagnostics['recovery']:
+        print(f"零位微小越界恢复：{item['joint']}，反馈={item['measured_rad']:.6f} rad，"
+              f"限位=[{item['lower_rad']:.6f}, {item['upper_rad']:.6f}]，"
+              f"规划器起点={item['boundary_rad']:.6f}；执行轨迹保留真实起点。", flush=True)
     print("规划：从当前位置双臂回 home，保持头部和升降",flush=True)
-    metrics={};trajectory=prepare_trajectory(robot.plan("dual_arm",joints,goal),joints,goal,models,diagnostics=metrics)
+    diagnostics['stage']='native_planning'
+    try:
+        source=robot.plan("dual_arm",planning_start,goal)
+    except Exception as exc:
+        raise RuntimeError(f'home dual_arm planning rejected: {exc}; '
+                           'measured start, projected start and joint-limit recovery are recorded in home.json planning; '
+                           '-26 indicates invalid start in the observed vendor planner; no motion sent') from exc
+    diagnostics['stage']='trajectory_validation'
+    metrics={};trajectory=prepare_trajectory(source,joints,goal,models,diagnostics=metrics,
+                                            home_start_recovery=diagnostics['recovery'])
+    diagnostics['stage']='validated'
     end=dict(joints);end.update(goal)
-    sequence=[{"label":"both_home","start":joints,"goal":end,"trajectory":trajectory,"motion":metrics}]
+    sequence=[{"label":"both_home","start":joints,"goal":end,"trajectory":trajectory,"motion":metrics,
+               "home_start_recovery":diagnostics['recovery']}]
     return sequence,None,{"task":"home_only","robot_model_sha256":hashlib.sha256(xml.encode()).hexdigest()}

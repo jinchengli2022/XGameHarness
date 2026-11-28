@@ -95,6 +95,8 @@ class SettingsTests(unittest.TestCase):
                         self.assertNotIn("TEST_SECRET", " ".join(command))
                         if "input" in kwargs:
                             payload = json.loads(kwargs["input"])
+                            self.assertNotIn('case1', payload)
+                            self.assertNotIn('posebridge', payload)
                             self.assertEqual(payload["api_key"], "" if dry_run else "TEST_SECRET")
                             return SimpleNamespace(returncode=0, stdout=b"/tmp/bright2-settings-test.json\n")
                         return SimpleNamespace(returncode=0, stdout=b"")
@@ -110,6 +112,14 @@ class SettingsTests(unittest.TestCase):
                             self.assertEqual(run_robot.launch("test-container", dict(DEFAULTS, api_key="TEST_SECRET"),
                                                               dry_run=dry_run), 0)
                     self.assertIn("os.unlink", " ".join(calls[-1][0]))
+
+    def test_case1_geometry_is_host_only_and_does_not_change_native_inference(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'settings.json'
+            path.write_text(json.dumps(dict(DEFAULTS, case1={'calibration_id':'a'*64})))
+            loaded = load_settings(path)
+            self.assertEqual(loaded['case1'], {'calibration_id':'a'*64})
+            self.assertEqual(native_config(loaded), native_config(DEFAULTS))
 
     def test_old_overlay_stops_before_upload_or_hardware(self):
         with patch.object(run_robot.subprocess, "run", return_value=SimpleNamespace(returncode=1)) as run, \

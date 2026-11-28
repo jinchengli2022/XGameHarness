@@ -2,6 +2,16 @@
 
 统一入口是主机仓库根目录的 `bash tools/agent.sh`，也可运行 `python3 -m bright2.agent`。发现能力不依赖 ROS、Docker、API Key 或机器人。机器可读的唯一清单是 `bright2/capabilities/registry.py`；本文说明组合方式，不把示例当成实机验证。
 
+## Case 1 新增闭环（2026-11-28）
+
+`bash tools/agent.sh case1 --help` 提供 setup/preview/status/plan/execute/confirm。采用用户确认的现场人工监督模式：九段路线完整只读预检成功后，按十二步逐项规划、执行、人工验收。Case 1 使用 left_neutral，不要求 table 坐标系或标记。完整命令及物体几何字段见 [Case 1 测试手册](development/CASE1_TEST.md)。
+
+新增 `task.case1.*` 六个接口；`dice.select_white`、`cup.plan_grasp`、`cup.grasp`、`grasp.verify`、`cup.cover_die`、`motion.plan_linear`、`cup.reveal`、`cup.place` 已从占位改为实际实现。它们的参数已明确收紧为现场测量/人工证据/本会话计划 ID；旧占位参数不能继续使用。当前对外契约快照为 capabilities-v3（移除 Case 1 table 依赖），未涉及的原接口仍与 v1 一致。
+
+人工结果标为 `human_operator`，Case 1 完成仍返回 `autonomous_task_verified=false`。夹爪原接口的 `grasp_confirmed=false` 不变。任务活动时禁止从基础运动/夹爪接口绕过任务阶段。任务失败/停止后不自动恢复或松手。
+
+`dice.select_white` 是新鲜白骰位姿与现场人工身份确认；不声称已经实现自主桌面分割或颜色识别。`robot.state` 新增 `left_tcp_neutral`，用于明确 TCP 与模型抓取关系。
+
 ## 首次阅读和只读检查
 
 ```bash
@@ -45,7 +55,7 @@ bash tools/agent.sh session close "$SID" --request-id close-1
 | `session.stop` / `session.close` | available | 停止与释放会话是分开的生命周期动作；均不自动 home |
 | `legacy.two_joint_shake` | legacy_entrypoint | 已有 J1/J5 独立空手试验及 28 ms 补偿；尚未并入持续夹持会话 |
 | `legacy.reciprocate` / `legacy.aruco_reach` | legacy_entrypoint | 原平移往复和双臂到码/回零试验 |
-| `legacy.table_survey` / `legacy.camera_calibration` | legacy_entrypoint | 原 ArUco 测桌、相机采集和标定求解 |
+| `legacy.camera_calibration` | legacy_entrypoint | 相机采集和标定求解 |
 | `legacy.wallx_manual` | legacy_entrypoint | 原人工同步 Wall-X；活动 overlay 版本另查，不能与新会话同时控制 |
 
 `legacy_entrypoint` 可通过 describe 找到源码入口，但 `agent call` 明确返回 `LEGACY_ENTRYPOINT`，不会替 agent 启动有独立清理流程的脚本。继续使用它们时，先结束新会话，再读相应说明。原脚本的默认行为不同，尤其 `home_robot.sh` 无参数实际运动。
@@ -54,14 +64,8 @@ bash tools/agent.sh session close "$SID" --request-id close-1
 
 | 待实现接口 | 缺少的任务能力 |
 |---|---|
-| `table.estimate` | 桌面法线、有效边界及任务可用的标定验收 |
-| `dice.select_white` | 白/红区分、目标身份及重新定位关联 |
-| `cup.plan_grasp` / `cup.grasp` / `grasp.verify` | 从物体位姿生成抓取、执行并确认抓稳/滑脱 |
 | `cup.upright` | 侧倒骰盅扶正及杯口朝向检查 |
-| `motion.plan_linear` | 带完整路径姿态约束的笛卡尔直线 |
-| `cup.cover_die` | 杯口包围白骰、不压骰及接触余量 |
 | `cup.shake_on_table` | 贴桌往复至少两次，受控接触和负载检查 |
-| `cup.reveal` / `cup.place` | 垂直提盅、放回停放位、支撑/释放/撤离 |
 | `dice.read_top_face` / `roll.verify` | 静止白骰顶面点数及整轮投掷合规证据 |
 | `game.commit_roll` / `game.decide` | 去重账本、累计/爆分及明确的继续停止策略 |
 | `speech.announce` / `task.recover` | 可信结果播报、现场核对后的业务恢复 |
@@ -144,7 +148,7 @@ bash tools/agent.sh call perception.locate_object --session "$SID" \
 
 相机转换要求 lift=0.40 m、head pitch=0.24 rad/yaw=0，并校验厂家标定源指纹。`frames.transform` 只接受 `head_camera`、`left_neutral`、`right_neutral`，必须提供该会话 `calibration_id` 和 `point_m` / `pose` 二选一。位姿矩阵采用米和刚体齐次变换；点输出是米。不要混用旧 `FrameSnapshot` 厂家变换链。当前候选标定的物理精度仍需任务验收。
 
-重用观测请求 ID 会返回历史结果（`replayed_observation=true`），不能把它当成新帧；新观测用新 ID。物体/头部/升降移动、遮挡恢复、揭盅或人为干扰后，原观测都不能直接作为实时目标。当前通用到点接受显式数值坐标，不自动绑定物体身份和时效，SOP 必须在抓取能力实现前阻止把物体原点直接当抓取点。
+重用观测请求 ID 会返回历史结果（`replayed_observation=true`），不能把它当成新帧；新观测用新 ID。物体/头部/升降移动、遮挡恢复、揭盅或人为干扰后，原观测都不能直接作为实时目标。当前通用到点接受显式数值坐标，不自动绑定物体身份和时效，Case 1 必须使用已测量的 T_cup_tcp，不得把物体原点直接当抓取点。
 
 ## 代码与扩展
 
@@ -160,3 +164,5 @@ bash tools/agent.sh call perception.locate_object --session "$SID" \
 会话材料在主机 `.build/agent/sessions/<session_id>/`，容器 `/tmp/bright2-agent-<session_id>/`。会话运行期间不要删除目录或杀进程来“清理”；先走停止/关闭检查。该工具不安装 overlay、不修改厂商源码、不重启服务。
 
 实现新能力时：先定义输入、坐标/单位、前置条件、成功的可测证据与失败恢复；在 backend 或独立纯模块实现，并保持 engine 单一控制所有权；补充离线失败路径和请求去重测试；随后做只读联调、获准的实机验收。在 catalog 中改状态，同时更新 SOP/STATUS。未实施或未测试的维度继续标明未知。不要把 `game.*` 业务账本、请求日志、Wall-X 观测历史或 RTC 队列合并成一个状态。
+
+Case 1 的 pregrasp_offset_neutral_m 明确使用 left_neutral；提升方向通过运动学链转换自 base_link +Z。支撑高度由初始杯口位姿和现场确认的同一水平支撑条件推导，不是独立测桌结果。现场人员检查环境余量。独立 motion.plan_linear 接受 frame=base_link/left_neutral、delta_m、calibration_id，不接受 table_id。

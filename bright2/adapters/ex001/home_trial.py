@@ -31,7 +31,7 @@ def run(args):
             raise RuntimeError('manufacturer calibration changed: ' + name)
     args.output.mkdir(parents=True, exist_ok=False)
     report = {'status': 'preparing', 'executed': False, 'home_body': HOME_BODY,
-              'solution_sha256': hashlib.sha256(raw).hexdigest(), 'events': []}
+              'solution_sha256': hashlib.sha256(raw).hexdigest(), 'events': [], 'planning': {}}
     def save():
         (args.output / 'home.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     def event(name):
@@ -44,7 +44,8 @@ def run(args):
         robot = HomeRobot()
         xml = robot.description()
         (args.output / 'robot.urdf').write_text(xml)
-        sequence, _, _ = prepare_home(robot, solution, xml)
+        sequence, _, _ = prepare_home(robot, solution, xml, diagnostics=report['planning'],
+                                      allow_zero_recovery=True)
         robot.verify_home_interfaces()
         stage = sequence[0]
         from rosidl_runtime_py.convert import message_to_ordereddict

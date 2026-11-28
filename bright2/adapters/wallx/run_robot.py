@@ -46,7 +46,7 @@ def launch(container, settings, *, dry_run=False):
     if result.returncode:
         raise RuntimeError("容器未加载新版配置支持；先运行 python3 tools/dev/deploy_manual.py --install")
     # PoseBridge is a host-only feature; existing v4 overlays need no reinstall.
-    payload = {k: v for k, v in settings.items() if k != "posebridge"}
+    payload = {k: v for k, v in settings.items() if k not in ("posebridge", "case1")}
     if dry_run:
         payload["api_key"] = ""  # Never transport the real key during validation.
     upload = """import os, sys, tempfile

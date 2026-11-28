@@ -1,9 +1,9 @@
 """Discovery uses domain contracts, without loading robot dependencies."""
 from bright2.contracts import CapabilityError
 from bright2.contracts import validate
-from . import robot, observation, perception, frames, motion, gripper, session, table, cup, dice, game, task
+from . import robot, observation, perception, frames, motion, gripper, session, cup, dice, game, task
 
-CATALOG = {c["name"]: c for module in (robot, observation, perception, frames, motion, gripper, session, table, cup, dice, game, task) for c in module.CAPABILITIES}
+CATALOG = {c["name"]: c for module in (robot, observation, perception, frames, motion, gripper, session, cup, dice, game, task) for c in module.CAPABILITIES}
 
 def describe(name):
     if name not in CATALOG:

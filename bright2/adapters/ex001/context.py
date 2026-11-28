@@ -55,6 +55,8 @@ class RosBackend:
         self.last_state = {}
         self.last_state_at = None
         self.closed = False
+        self.case1 = None
+        self.object_observations = {}
         raw = (self.work / "solution.json").read_bytes()
         self.solution = loads(raw)
         if self.solution.get("status") != "static_camera_pairs_candidate":
@@ -108,6 +110,7 @@ class RosBackend:
         pose = self.base_arm @ kin.fk([q[n] for n in kin.names]) @ tcp
         self.last_state = {"joints": q, "mode": self.robot.mode_diagnostics(),
                            "left_tcp_base": describe_pose(pose), "gripper": self.gripper.state(),
+                           "left_tcp_neutral": describe_pose(kin.neutral_pose([q[n] for n in kin.names]) @ tcp),
                            "last_gripper_command": self.gripper.last_completed_key,
                            "grasp_confirmed": False, "load_may_be_held": self.load_may_be_held,
                            "calibration_id": self.calibration_id,
@@ -122,6 +125,11 @@ class RosBackend:
         self.robot.guard = monitor
         self.robot.spin()
         if monitor:
+            task = getattr(self, 'case1', None)
+            if task and task.get('checkpoint_joints') and task['state'] in ('ready', 'awaiting_confirmation'):
+                arm.require_same_start(self.robot.check_body(), task['checkpoint_joints'])
+                if abs(self.gripper.state()['position_rad']-task['checkpoint_gripper']) > .03:
+                    raise RuntimeError('Case 1 gripper drift between checkpoints')
             if self.observation is not None:
                 check_stationary(self.robot.check_body(), self.observation["initial"])
                 if time.monotonic() > self.observation["expires"]:
@@ -145,6 +153,9 @@ class RosBackend:
         from bright2.capabilities import observation
         from bright2.capabilities import frames
         from bright2.capabilities import perception
+        from bright2.capabilities import task, dice
+        if name == 'dice.select_white': return dice.select_white(self, args)
+        if name.startswith('task.case1.') or name == 'grasp.verify': return task.read(self, name, args)
         if name == 'robot.state': return robot.read_state(self, args)
         if name == 'observation.capture': return observation.capture(self)
         if name == 'frames.transform': return frames.transform(self, args)
@@ -155,6 +166,9 @@ class RosBackend:
         return finish_observation(self ,context, response)
 
     def plan(self, name, args):
+        if name in ('task.case1.plan', 'cup.plan_grasp'):
+            from bright2.capabilities.task import plan
+            return plan(self, args, grasp_only=name == 'cup.plan_grasp')
         from bright2.capabilities.motion import plan
         return plan(self ,name, args)
 
@@ -185,6 +199,8 @@ class RosBackend:
         return gripper_command(self ,args)
 
     def stop(self):
+        if getattr(self, 'case1', None) and self.case1['state'] != 'complete':
+            self.case1['state'] = 'blocked'
         self.observation = None
         self.robot.stopping = True
         self.robot.guard = False
@@ -203,8 +219,16 @@ class RosBackend:
             self.robot.active = False
             if errors:
                 raise RuntimeError("; ".join(errors))
-            return {"idle_confirmed": idle_confirmed, "control_changed": self.enabled,
+            result = {"idle_confirmed": idle_confirmed, "control_changed": self.enabled,
                     "gripper_controller_preserved": True, "load_hold_confirmed": False, "home_executed": False}
+            # A full disk or damaged task record must never prevent the stop above.
+            if getattr(self, 'case1', None):
+                from bright2.capabilities.task import save
+                try:
+                    save(self)
+                except Exception as exc:
+                    result['task_persistence_error'] = type(exc).__name__
+            return result
         finally:
             self.robot.stopping = False
 

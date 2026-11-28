@@ -6,6 +6,6 @@
 
 能力定义与实现位于 `bright2/capabilities/` 同一领域模块；执行器只管理门禁、生命周期、计划、日志和 RPC。ROS 上下文在 `bright2/adapters/ex001/context.py`，标定计算在 `bright2/core/calibration.py`。
 
-依赖清单移至 `tools/dev/requirements.txt` 和 `tools/dev/requirements-test.txt`。原 config 中的厂商配置/指纹资产位于 `bright2/adapters/wallx/config/`，桌面标记配置位于 `experiments/calibration/config/`。私人配置仍为根目录 `config.local.json`，没有迁移或输出。
+依赖清单移至 `tools/dev/requirements.txt` 和 `tools/dev/requirements-test.txt`。原 config 中的厂商配置/指纹资产位于 `bright2/adapters/wallx/config/`。私人配置仍为根目录 `config.local.json`，没有迁移或输出。
 
 `python3 tools/dev/check_layout.py` 对照用户确认的目录树核验 13 个明确列出的目录边界，缺失项和额外项都会失败。省略 Python 必需的 `__init__.py`、缓存和隐藏运行目录；`.build/` 仍保存运行证据。未展开的目录允许各自实现文件。

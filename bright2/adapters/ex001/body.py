@@ -4,6 +4,7 @@ from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.motion.constants import HOME_BODY
 from bright2.adapters.ex001.robot import Robot
 from bright2.adapters.ex001.robot import check_mode_status
+from bright2.core.motion.home import check_home_recovery_start
 
 LIFT_CONTROLLER = 'lift_absolute_movej_controller'
 
@@ -50,6 +51,11 @@ class HomeRobot(Robot):
         self.body_hold = None
         self.lift_active = False
         self.head_pending = False
+        self.home_start_recovery = []
+
+    def check_execution_start(self, q, start):
+        super().check_execution_start(q, start)
+        check_home_recovery_start(q, start, getattr(self, 'home_start_recovery', []))
 
     def check_body(self):
         q = self.state()

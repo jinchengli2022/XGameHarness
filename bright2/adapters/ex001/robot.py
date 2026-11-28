@@ -194,6 +194,10 @@ class Robot:
             if not client.wait_for_server(timeout_sec=5):raise RuntimeError('trajectory action server unavailable')
         finally:client.destroy()
 
+    def check_execution_start(self,q,start):
+        if max(abs(q[n]-start[n]) for n in ARM_NAMES)>.03:
+            raise RuntimeError('arm moved since planning')
+
     def execute(self,trajectory,start,goal):
         from rclpy.action import ActionClient
         from control_msgs.action import FollowJointTrajectory
@@ -203,7 +207,7 @@ class Robot:
         try:
             q=self.check_body()
             self.check_mode()
-            if max(abs(q[n]-start[n]) for n in ARM_NAMES)>.03:raise RuntimeError('arm moved since planning')
+            self.check_execution_start(q,start)
             if not client.wait_for_server(timeout_sec=5):raise RuntimeError('trajectory action unavailable')
             request=FollowJointTrajectory.Goal();request.trajectory=trajectory
             for name in ARM_NAMES:

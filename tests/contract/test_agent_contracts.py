@@ -107,3 +107,42 @@ class AgentContractTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+class Case1CliTests(unittest.TestCase):
+    invoke = AgentContractTests.invoke
+    def test_case1_template_has_no_executable_example_geometry(self):
+        code, result = self.invoke('case1', 'template')
+        self.assertEqual(code, 0)
+        config = result['data']['config']
+        self.assertNotIn('boundary_points_m', config)
+        self.assertNotIn('survey_id', config)
+        self.assertTrue(all(v is None for v in config['profile'].values()))
+
+    def test_case1_execute_requires_flag_and_explicit_request_id(self):
+        with patch('bright2.agent.client.call_session') as host:
+            code, result = self.invoke('case1', 'execute', '--session', 's-'+'a'*24, '--plan', 'p-one', '--request-id','move')
+            self.assertEqual(code, 2); host.assert_not_called()
+            code, result = self.invoke('case1', 'execute', '--session', 's-'+'a'*24, '--plan','p-one','--execute')
+            self.assertEqual(code, 2); host.assert_not_called()
+
+    def test_case1_grasp_confirmation_calls_verify_without_motion(self):
+        with patch('bright2.agent.client.call_session', return_value={'status':'observed','data':{}}) as host:
+            code, result = self.invoke('case1','confirm','--session','s-'+'a'*24,'--task','case1-one',
+                '--step','close','--check','cup_secure','--operator','human','--passed')
+            self.assertEqual(code, 0)
+            req = host.call_args.args[1]
+            self.assertEqual(req['capability'], 'grasp.verify'); self.assertFalse(req['execute'])
+            self.assertTrue(req['input']['passed'])
+
+    def test_case1_setup_stops_on_failed_identity_without_table_or_motion(self):
+        from tests.unit.test_case1_geometry import profile
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'case1.json'
+            path.write_text(json.dumps({'calibration_id':'a'*64,'profile':profile()}))
+            with patch('bright2.agent.client.call_session', return_value={'status':'rejected','data':{}}) as host, \
+                 patch('bright2.agent.client.locate_object') as locate:
+                code, _ = self.invoke('case1','setup','--session','s-'+'a'*24,'--input-file',str(path),
+                    '--operator','human','--scene-confirmed','--hands-empty','--white-confirmed',
+                    '--horizontal-support-confirmed','--cup-observation','cup','--die-observation','die')
+                self.assertEqual(code, 2); self.assertEqual(host.call_count, 1); locate.assert_not_called()
+                self.assertEqual(host.call_args.args[1]['capability'], 'dice.select_white')

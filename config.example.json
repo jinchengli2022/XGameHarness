@@ -9,6 +9,7 @@
   "home_on_stop": true,
   "control_dt": 0.005,
   "interpolate_multiplier": 7,
+  "case1": null,
   "posebridge": {
     "client_root": "/home/xr/code/PoseBridge_OneTime",
     "server": "http://127.0.0.1:8766",

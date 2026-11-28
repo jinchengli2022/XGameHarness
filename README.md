@@ -1,6 +1,8 @@
 # BRIGHT2：面向 Agent 的机器人原子能力
 
-工作目录：`/home/xr/workspace/BRIGHT2`。机型为 EX001 / Quanta X1 Pro x86、双 G 夹爪。当前提供 14 个已接入接口、17 个待实现接口、6 个独立实验入口；完整骰子任务尚未实现。
+工作目录：`/home/xr/workspace/BRIGHT2`。机型为 EX001 / Quanta X1 Pro x86、双 G 夹爪。当前提供 28 个已接入接口、8 个待实现接口、5 个独立实验入口。Case 1 已实现现场人工监督的逐步闭环，实机验收待完成；完整 13 点游戏尚未实现。
+
+Case 1 使用已有 left_neutral 坐标，不要求测桌标记或 table 坐标系。新入口：`bash tools/agent.sh case1 --help`；测量配置、整条路径只读预检和逐步真机命令见 [Case 1 测试手册](docs/development/CASE1_TEST.md)。
 
 Agent 先读 [AGENTS.md](AGENTS.md) 和 [当前状态](docs/STATUS.md)，查询所需能力，再按 [骰子 SOP](tasks/dice/SOP.md) 逐步执行和检查。
 

@@ -21,6 +21,7 @@ DEFAULTS = {
     "control_dt": 0.005,
     "interpolate_multiplier": 7,
     "posebridge": DEFAULT_POSEBRIDGE,
+    "case1": None,  # Host-only geometry; validated by the Agent Case 1 entrypoint.
 }
 
 
@@ -34,6 +35,8 @@ def load_settings(path, *, require_key=False):
     if not isinstance(raw, dict) or set(raw) - set(DEFAULTS):
         raise ValueError("配置必须是 JSON 对象，字段请参照 config.example.json")
     settings = {**DEFAULTS, **raw}
+    if settings['case1'] is not None and not isinstance(settings['case1'], dict):
+        raise ValueError('case1 必须是 null 或主机任务配置对象')
     settings["posebridge"] = validate_posebridge(settings["posebridge"])
     if settings["robot_type"] != "ex001":
         raise ValueError("当前实机适配只支持 robot_type=ex001；其他机型尚未实现")
