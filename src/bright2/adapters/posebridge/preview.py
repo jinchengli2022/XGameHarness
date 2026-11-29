@@ -14,10 +14,10 @@ from bright2.adapters.ex001.robot import check_mode_status
 from bright2.adapters.posebridge.validation import convert_object
 from bright2.adapters.posebridge.settings import validate_posebridge
 from bright2.adapters.ex001.observation import stamp
-from bright2.adapters.ex001.observation import check_stationary
+from bright2.adapters.ex001.observation import observation_joint_deltas
 from bright2.adapters.ex001.observation import checked_compute
 from bright2.adapters.ex001.observation import match_capture
-from bright2.adapters.ex001.observation import check_age
+from bright2.adapters.ex001.observation import observation_age
 from bright2.adapters.ex001.observation import prepare_target
 
 """Container worker: subscriptions, geometry and optional planning; never motion."""
@@ -34,7 +34,7 @@ class ReadOnlyRobot(Robot):
     def spin(self, seconds=.02):
         super().spin(seconds)
         if self.initial is not None:
-            check_stationary(self.check_body(), self.initial)
+            self.observation_drift = observation_joint_deltas(self.check_body(), self.initial)
             check_mode_status(self.mode, time.monotonic() - self.mode_received, expected_mode=1)
 
     def check_body(self):
@@ -106,12 +106,12 @@ def main(argv=None):
         capture = match_capture(robot, result, solution, settings, initial["stamp"])
         report["capture"] = {k: v for k, v in capture.items() if k not in ("poses", "camera_received_monotonic")}
         report["capture"]["neutral_feedback"] = {s: p.tolist() for s, p in capture["poses"].items()}
-        report["observation_age_s"] = check_age(capture, settings)
+        report["observation_age_s"] = observation_age(capture)
         save()
         if report["target"]["status"] == "geometry_ready":
             prepare_target(robot, solution, capture, report["target"], output)
         robot.spin()
-        report["observation_age_s"] = check_age(capture, settings)
+        report["observation_age_s"] = observation_age(capture)
         report["status"] = "preview_ready" if report["target"]["status"] == "preview_ready" else "observed"
         report["final_joints"] = robot.state()
         save()

@@ -18,11 +18,14 @@ def stamp(message):
     return message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
 
 
-def check_stationary(joints, initial):
+def observation_joint_deltas(joints, initial):
+    """Report observation-time movement without rejecting it by magnitude."""
+    deltas = {}
     for name in ARM_NAMES + list(HOME_BODY):
-        tolerance = .015 if name in ARM_NAMES else (.001 if name == "lift_joint" else math.radians(.2))
-        if name not in joints or not math.isfinite(joints[name]) or abs(joints[name] - initial[name]) > tolerance:
-            raise RuntimeError("robot moved during observation/preview: " + name)
+        if name not in joints or not math.isfinite(joints[name]):
+            raise RuntimeError("missing or invalid joint feedback: " + name)
+        deltas[name] = joints[name] - initial[name]
+    return deltas
 
 
 def checked_compute(robot, function):
@@ -36,9 +39,7 @@ def checked_compute(robot, function):
 
 def check_camera_info(info, solution):
     view = solution["reference_snapshot"]["views"]["head"]
-    k, d = np.array(info.k).reshape(3, 3), np.array(info.d)
-    if (d.shape != np.array(view["D"]).shape or not np.allclose(k, view["K"], rtol=0, atol=1e-6)
-            or not np.allclose(d, view["D"], rtol=0, atol=1e-6)
+    if (len(info.k) != 9 or np.asarray(info.d).shape != np.asarray(view["D"]).shape
             or info.width != view.get("width", info.width) or info.height != view.get("height", info.height)
             or info.header.frame_id != view.get("frame_id", info.header.frame_id)
             or info.distortion_model != view.get("distortion_model", info.distortion_model)
@@ -54,8 +55,7 @@ def match_capture(robot, result, solution, settings, initial_stamp):
     for name in ("joints", "left", "right"):
         received, msg = min(robot.messages[name], key=lambda pair: abs(stamp(pair[1]) - capture_stamp))
         skew = abs(stamp(msg) - capture_stamp)
-        if skew > .08:
-            raise RuntimeError("missing capture-time synchronized feedback: " + name)
+        # Use the closest feedback; retain its timestamp skew for diagnostics.
         matched[name] = (received, msg, skew)
     if not robot.messages["info"]:
         raise RuntimeError("no CameraInfo available for fixed camera")
@@ -68,7 +68,7 @@ def match_capture(robot, result, solution, settings, initial_stamp):
     joint_received, joint_msg, _ = matched["joints"]
     capture_received = joint_received + (capture_stamp - stamp(joint_msg))
     joints = dict(zip(joint_msg.name, joint_msg.position))
-    check_stationary(joints, robot.initial)
+    joint_deltas = observation_joint_deltas(joints, robot.initial)
     poses = {}
     for side in ("left", "right"):
         msg = matched[side][1]
@@ -77,17 +77,15 @@ def match_capture(robot, result, solution, settings, initial_stamp):
         p, q = msg.pose.position, msg.pose.orientation
         poses[side] = quaternion_pose([p.x, p.y, p.z], [q.x, q.y, q.z, q.w])
     return {"stamp": capture_stamp, "joints": joints, "poses": poses,
-            "camera_received_monotonic": capture_received,
+            "camera_received_monotonic": capture_received, "joint_deltas": joint_deltas,
             "skew_ms": {name: item[2] * 1000 for name, item in matched.items()},
             "camera": {"K": np.asarray(info.k).reshape(3, 3).tolist(), "D": list(info.d), "width": info.width,
                        "height": info.height, "model": info.distortion_model}}
 
 
-def check_age(capture, settings):
-    age = time.monotonic() - capture["camera_received_monotonic"]
-    if age < 0 or age > settings["max_pose_age_s"]:
-        raise RuntimeError("observation expired during preview; request a new observation")
-    return age
+def observation_age(capture):
+    """Report capture age without an observation expiry threshold."""
+    return time.monotonic() - capture["camera_received_monotonic"]
 
 
 def prepare_target(robot, solution, capture, target, output):

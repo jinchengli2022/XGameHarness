@@ -492,6 +492,11 @@
         "calibration_id": {
           "type": "string",
           "pattern": "[a-f0-9]{64}"
+        },
+        "interpolate_cartesian": {
+          "type": "boolean",
+          "default": true,
+          "description": "False sends only the displaced endpoint; the native planner chooses the intermediate path"
         }
       },
       "required": [
@@ -518,7 +523,7 @@
   },
   "motion.plan_cover": {
     "name": "motion.plan_cover",
-    "description": "用当前持盅臂将杯口沿抛物线移到白骰上方并竖直落罩",
+    "description": "用当前持盅臂按距离选择平移或转向搬运，最后竖直罩住白骰",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
@@ -550,6 +555,43 @@
         "calibration_id": {
           "type": "string",
           "pattern": "[a-f0-9]{64}"
+        },
+        "motion_preference": {
+          "type": "string",
+          "enum": [
+            "distance_heading",
+            "minimize_joint4"
+          ],
+          "default": "distance_heading",
+          "description": "minimize_joint4 prefers the original heading and penalizes J4 travel when ranking equally accurate IK solutions"
+        },
+        "path_style": {
+          "type": "string",
+          "enum": [
+            "arc",
+            "lift_translate_lower"
+          ],
+          "default": "arc",
+          "description": "lift_translate_lower supplies only three key targets: raised cup, above the die, and covered die"
+        },
+        "lift_height_m": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Initial cup lift for lift_translate_lower, in meters"
+        },
+        "orientation_policy": {
+          "type": "string",
+          "enum": [
+            "distance_heading",
+            "free_cup_axis"
+          ],
+          "default": "distance_heading",
+          "description": "free_cup_axis solves for cup-mouth position and cup-axis direction without prescribing rotation about that axis"
+        },
+        "joint4_motion_weight": {
+          "type": "number",
+          "default": 1.0,
+          "description": "J4 squared-travel cost relative to other joints; larger values prefer less J4 motion"
         }
       },
       "required": [
@@ -818,7 +860,7 @@
   },
   "motion.plan_center_cup": {
     "name": "motion.plan_center_cup",
-    "description": "持盅沿桌面移向双臂前向中线，再落盅",
+    "description": "持盅先微抬，再沿桌面移向双臂前向中线并落盅",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
@@ -831,6 +873,10 @@
             "left",
             "right"
           ]
+        },
+        "forward_distance_m": {
+          "type": "number",
+          "description": "Optional signed horizontal cup-mouth distance forward from the arm-base line; omission preserves the current forward position"
         }
       },
       "required": [
@@ -847,11 +893,11 @@
     "limitations": [
       "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
     ],
-    "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
+    "validation": "not run; user requested no validation"
   },
   "motion.plan_side_regrasp": {
     "name": "motion.plan_side_regrasp",
-    "description": "张爪从落盅位置侧退、绕杯转向并侧向进近",
+    "description": "张爪后竖直抬高、单臂回零，到原预抓点后直线进近",
     "implementation": "available",
     "effect": "plan",
     "handler": "session",
@@ -881,5 +927,112 @@
       "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
     ],
     "validation": "offline tests; physical acceptance pending: docs/STATUS.md"
+  },
+  "motion.plan_reveal_cup": {
+    "name": "motion.plan_reveal_cup",
+    "description": "持盅同步上抬、沿网页 Y 轴侧移并侧倾",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "tilt_deg": {
+          "type": "number"
+        },
+        "calibration_id": {
+          "type": "string",
+          "pattern": "[a-f0-9]{64}"
+        },
+        "lateral_m": {
+          "type": "number",
+          "default": 0.1,
+          "description": "Side translation toward the held arm in the dashboard Y direction; negative reverses direction"
+        }
+      },
+      "required": [
+        "arm",
+        "height_m",
+        "tilt_deg",
+        "calibration_id"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.core.motion.reveal.reveal",
+    "success_checks": [
+      "controller completion; gripper and pose deviations recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "not run; user requested no validation"
+  },
+  "motion.plan_replace_cup": {
+    "name": "motion.plan_replace_cup",
+    "description": "恢复揭盅前朝向，默认同时盖回原位置",
+    "implementation": "available",
+    "effect": "plan",
+    "handler": "session",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arm": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ]
+        },
+        "restore_position": {
+          "type": "boolean",
+          "default": true,
+          "description": "False restores the pre-reveal orientation at the current TCP position"
+        },
+        "target_position_base_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Optional absolute TCP position in base_link; overrides restore_position while restoring the pre-reveal orientation"
+        },
+        "target_die_base_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Observed die point in base_link; align the restored cup mouth XY to this point while preserving the pre-reveal cover height and cup-axis direction"
+        }
+      },
+      "required": [
+        "arm"
+      ],
+      "additionalProperties": false
+    },
+    "requires_session": false,
+    "requires_execute": false,
+    "source": "bright2.core.motion.reveal.replace",
+    "success_checks": [
+      "controller completion; final pose deviations recorded"
+    ],
+    "limitations": [
+      "nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing"
+    ],
+    "validation": "not run; user requested no validation"
   }
 }

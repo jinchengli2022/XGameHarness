@@ -26,9 +26,7 @@ def validate_result(result, settings, *, expected_object="骰盅"):
     if result.get("frame_id") != settings["frame_id"]:
         raise ValueError("unexpected head optical frame")
     finite_number(result.get("timestamp_ms"), "timestamp_ms", 1)
-    age = finite_number(result.get("capture_to_result_ms"), "capture_to_result_ms") / 1000
-    if age > settings["max_pose_age_s"]:
-        raise ValueError("pose is stale at receipt")
+    finite_number(result.get("capture_to_result_ms"), "capture_to_result_ms")
     for name in ("inliers", "median_reprojection_px", "detection_score", "queue_ms", "inference_ms"):
         if result.get(name) is not None:
             finite_number(result[name], name)

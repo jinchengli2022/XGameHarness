@@ -9,7 +9,7 @@ from bright2.core.motion.shake import positive_limit, wave, wrist_axis_geometry
 from bright2.core.motion.arm import checked_compute
 from bright2.core.motion.trajectory import MAX_TCP_SPEED, MAX_JOINT_SPEED, MAX_JOINT_ACCELERATION, SPEED_MARGIN
 
-AMPLITUDES = {0: 3., 4: 5.}
+AMPLITUDES = {0: 4., 4: 6.}
 # Measured on the left arm, empty handed, at 1.3 Hz on 2026-11-28.
 # This compensates observed tracking lag; it is not a manufacturer setting.
 DEFAULT_JOINT1_DELAY_MS = 28.
@@ -72,7 +72,7 @@ def make_profile(start, models, tcp, side, limits, frequency=1.3, cycles=3, *, d
 
 
 def verify_sweep(robot, start, side):
-    """Check the J1/J5 projection of the planner sweep against the commanded 3:5 line."""
+    """Measure the J1/J5 planner sweep relative to the configured amplitudes."""
     moving = moving_names(side); low = dict(start); high = {}
     for name, degrees in zip(moving, AMPLITUDES.values()):
         low[name] -= math.radians(degrees); high[name] = start[name]+math.radians(degrees)
@@ -143,7 +143,7 @@ def delay_joint1(profile, models, tcp, side, delay_s):
 def verify_compensated_path(robot, start, side, profile):
     """Numerically check the changed command path through short planner edges.
 
-    Time compensation no longer follows the original 3:5 joint-space line.
+    Time compensation no longer follows the uncompensated joint-space line.
     Validate its own sampled path instead of reusing the old sweep as evidence.
     """
     t, q, v, a, _ = profile

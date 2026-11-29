@@ -3,6 +3,7 @@ from atomic.common import call
 
 
 def locate_die(controller, request_id):
+    """Locate only the white body / black pips die; red dice are distractors."""
     return call(controller, request_id, "perception.locate_object", {"object": "white_die"})
 
 

@@ -1,12 +1,13 @@
 # BRIGHT2：机器人原子能力
 
-本副本用于骰盅任务的四阶段 harness，并提供独立的阶段 0 复位入口。
+本副本用于骰盅任务的五阶段 harness，并提供独立的阶段 0 复位入口。
 
-- `state/` 存放阶段 0–4 的 Shell 入口，`atomic/` 按阶段组织动作。
+- `state/` 存放阶段 0–5 的 Shell 入口，`atomic/` 按阶段组织动作。
 - `src/bright2/` 实现运动、视觉等原子接口；`calibration/` 保存本机标定。
 - 复位时运行 `bash state/00_release_and_home.sh`，先张开所选夹爪，再执行双臂和身体回零。
 - 阶段 1 在主机终端运行 `bash state/01_grasp_cup.sh`，按提示选臂。先定位白骰和骰盅，再张爪、进近并闭合。
 - 阶段 2 运行 `bash state/02_cover_dice.sh`，按阶段 1 保存的白骰位置罩骰，阶段 3 运行 `bash state/03_shake_cup.sh` 沿桌面移盅到中线、侧向重抓，再双关节摇盅。均选择阶段 1 的持盅臂。
+- 阶段 4 运行 `bash state/04_reveal_and_read_dice.sh` 抬盅、侧移并读点，保持夹持。阶段 5 单独运行 `bash state/05_replace_cup.sh`，重新定位白底黑点骰子并罩住新位置，再张爪等待 0.5 秒让骰盅自然落桌、原位闭爪；红底白字骰子为干扰项。
 - [阶段清单、参数与退出码](docs/HARNESS.md)
 - [工作空间观测台](docs/DASHBOARD.md) · 机械臂主机端口 8894。
 

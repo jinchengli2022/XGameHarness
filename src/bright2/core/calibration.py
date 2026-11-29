@@ -192,12 +192,14 @@ def validate_urdf_model(solution, xml):
 
 
 def validate_fixed_body(solution, state):
-    """Check only movable ancestors of the head camera and arm bases, not arms."""
+    """Read fixed-chain feedback and report its difference from the snapshot."""
+    deltas = {}
     for name, joint in solution['fixed_body'].items():
         value = state.get(name)
-        tolerance = .001 if joint['type'] == 'prismatic' else math.radians(.2)
-        if value is None or not math.isfinite(value) or abs(value - joint['position']) > tolerance:
-            raise ValueError(f'{name} differs from URDF snapshot; run tools/calibration/update_urdf.sh again')
+        if value is None or not math.isfinite(value):
+            raise ValueError(f'missing or invalid fixed-body feedback: {name}')
+        deltas[name] = value - joint['position']
+    return deltas
 
 
 def build_urdf_calibration(xml, joints, camera, tcp_xyz, tcp_sha256):

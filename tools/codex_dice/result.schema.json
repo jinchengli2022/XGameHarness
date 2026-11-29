@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "dice": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer"},
+          "value": {"type": ["integer", "null"], "enum": [1, 2, 3, 4, 5, 6, null]},
+          "reason": {"type": "string"}
+        },
+        "required": ["index", "value", "reason"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["dice"],
+  "additionalProperties": false
+}

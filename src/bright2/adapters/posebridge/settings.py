@@ -12,7 +12,6 @@ DEFAULT_POSEBRIDGE = {
     "client_root": "/home/xr/code/PoseBridge_OneTime",
     "server": "http://127.0.0.1:8766",
     "timeout_s": 90,
-    "max_pose_age_s": 15,
     "frame_id": "camera_head_front_color_optical_frame",
     "arm": "left",
     "target_offset_object_m": None,
@@ -31,16 +30,16 @@ def load_posebridge_settings(path):
 
 
 def validate_posebridge(raw):
-    if not isinstance(raw, dict) or set(raw) - set(DEFAULT_POSEBRIDGE):
+    # Accept the retired age setting in existing configuration files, but ignore it.
+    if not isinstance(raw, dict) or set(raw) - set(DEFAULT_POSEBRIDGE) - {"max_pose_age_s"}:
         raise ValueError("posebridge 配置字段无效，请参照 config.example.json")
-    cfg = {**DEFAULT_POSEBRIDGE, **raw}
+    cfg = {**DEFAULT_POSEBRIDGE, **{key: value for key, value in raw.items() if key != "max_pose_age_s"}}
     for key in ("client_root", "frame_id"):
         if not isinstance(cfg[key], str) or not cfg[key].strip():
             raise ValueError("posebridge." + key + " 必须为非空字符串")
-    for key, limit in (("timeout_s", 120), ("max_pose_age_s", 60)):
-        v = cfg[key]
-        if type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= limit:
-            raise ValueError(f"posebridge.{key} 必须在 (0, {limit}] 范围内")
+    timeout = cfg["timeout_s"]
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0 < timeout <= 120:
+        raise ValueError("posebridge.timeout_s 必须在 (0, 120] 范围内")
     if cfg["arm"] not in ("left", "right"):
         raise ValueError("posebridge.arm 必须为 left 或 right")
     offset = cfg["target_offset_object_m"]

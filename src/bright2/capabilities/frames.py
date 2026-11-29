@@ -31,7 +31,7 @@ CAPABILITIES = [{'name': 'frames.transform',
   'source': 'bright2.core.frames.rigid',
   'success_checks': ['exactly one of point_m/pose',
                      'matching calibration_id',
-                     'fixed calibrated body pose'],
+                     'finite body feedback; calibration drift is diagnostic'],
   'limitations': ['geometry only; does not establish object freshness or motion feasibility',
                   'no legacy FrameSnapshot mixing'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]

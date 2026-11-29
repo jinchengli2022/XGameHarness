@@ -34,8 +34,8 @@ def decode_feedback(received, message, now, arm='left'):
     if list(message.name) != [joint] or len(message.position) != 1:
         raise RuntimeError('所选夹爪反馈关节/维度错误')
     position = float(message.position[0])
-    if not math.isfinite(position) or not -.1 <= position <= 1.6:
-        raise RuntimeError('所选夹爪反馈越界/无效')
+    if not math.isfinite(position):
+        raise RuntimeError('所选夹爪反馈无效')
     effort = float(message.effort[0]) if len(message.effort) == 1 else None
     if effort is not None and not math.isfinite(effort): effort = None
     return {'position_rad': position, 'effort': effort, 'received_monotonic_s': received,
@@ -105,32 +105,28 @@ class Gripper:
         fields = ['string_value', 'bool_value', 'bool_value', 'double_value', 'double_value']
         values = validate_parameters({n: getattr(v, f) for n, v, f in zip(names, answer.values, fields)}, self.arm)
         states = self.robot.controllers()
-        if states.get(self.controller) not in ('active', 'inactive') or states.get(self.auto_zero_controller) == 'active':
-            raise RuntimeError('所选夹爪控制器不可用或正在自动归零')
         topics = dict(self.robot.node.get_topic_names_and_types())
         if 'std_msgs/msg/Float64MultiArray' not in topics.get(self.topic, []):
             raise RuntimeError('所选夹爪命令接口不匹配')
         deadline = time.monotonic() + 3
         while self.latest is None and time.monotonic() < deadline: self.robot.spin()
-        return dict(values, feedback=self.state(), controller_state=states[self.controller])
+        return dict(values, feedback=self.state(), controller_state=states.get(self.controller))
 
     def activate(self):
         from std_msgs.msg import Float64MultiArray
         from controller_manager_msgs.srv import SwitchController
         self.robot.check_mode()
         states = self.robot.controllers()
-        if states.get(self.auto_zero_controller) == 'active':
-            raise RuntimeError('所选夹爪正在自动归零')
-        if states.get(self.controller) == 'inactive':
+        if states.get(self.controller) != 'active':
             request = SwitchController.Request()
-            request.activate_controllers = [self.controller]; request.deactivate_controllers = []
+            request.activate_controllers = [self.controller]
+            request.deactivate_controllers = ([self.auto_zero_controller]
+                                              if states.get(self.auto_zero_controller) == 'active' else [])
             request.strictness = SwitchController.Request.STRICT
             request.activate_asap = True; request.timeout.sec = 5
             self.activated_by_us = True  # Include a lost activation reply in cleanup.
             reply = self.robot.call(SwitchController, '/controller_manager/switch_controller', request)
             if not reply.ok: raise RuntimeError('所选夹爪控制器启用失败：' + reply.message)
-        if self.robot.controllers().get(self.controller) != 'active':
-            raise RuntimeError('所选夹爪控制器未确认 active')
         if self.publisher is None:
             self.publisher = self.robot.node.create_publisher(Float64MultiArray, self.topic, 1)
         deadline = time.monotonic() + 3
@@ -149,10 +145,9 @@ class Gripper:
             request.activate_asap = True; request.timeout.sec = 5
             reply = self.robot.call(SwitchController, '/controller_manager/switch_controller', request)
             if not reply.ok: raise RuntimeError('所选夹爪控制器停用失败：' + reply.message)
-        if self.robot.controllers().get(self.controller) != 'inactive':
-            raise RuntimeError('未确认所选夹爪控制器停用')
         self.activated_by_us = False
-        return {'deactivation_needed': True, 'inactive_confirmed': True}
+        return {'deactivation_needed': True,
+                'inactive_confirmed': self.robot.controllers().get(self.controller) == 'inactive'}
 
     def send(self, position):
         from std_msgs.msg import Float64MultiArray

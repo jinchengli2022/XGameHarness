@@ -1,7 +1,7 @@
 """observation capability contracts and implementations; imports stay side-effect free."""
 
 CAPABILITIES = [{'name': 'observation.capture',
-  'description': '保存新头部 JPEG、内参与同步双臂状态',
+  'description': '保存新头部 JPEG、内参与最接近图像时刻的双臂状态',
   'implementation': 'available',
   'effect': 'read',
   'handler': 'session',
@@ -9,7 +9,7 @@ CAPABILITIES = [{'name': 'observation.capture',
   'requires_session': False,
   'requires_execute': False,
   'source': 'bright2.adapters.ex001.robot.Robot.snapshot',
-  'success_checks': ['new image after request', 'image/state skew <=80 ms', 'matching CameraInfo'],
+  'success_checks': ['new image after request', 'nearest timestamped feedback', 'matching camera frame/model'],
   'limitations': ['head camera only; no object interpretation'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]
 
@@ -39,6 +39,7 @@ def capture(self):
     (directory / "head.jpg").write_bytes(raw)
     info = snap["info"]
     data = {"observation_id": observation_id, "timestamp_s": snap["stamp"],
+            "image_age_s": snap["image_age_s"], "skew_ms": snap["skew_ms"],
             "frame_id": info.header.frame_id, "calibration_id": self.calibration_id,
             "camera": {"K": list(info.k), "D": list(info.d), "width": info.width, "height": info.height,
                        "distortion_model": info.distortion_model}, "joints": snap["joints"],

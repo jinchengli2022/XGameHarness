@@ -27,3 +27,141 @@
 #step[data-kind]:not([data-kind=""])::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--step-color)}
 #step[data-kind="recognition"]{--step-color:#cb79ad}#step[data-kind="planned"]{--step-color:#cc9b27}#step[data-kind="feedback"]{--step-color:#477fb8}
 #step[data-kind="feasible"]{--step-color:#369fae}#step[data-kind="selected"]{--step-color:#579a43}#step[data-kind="rejected"]{--step-color:#c45b56}
+
+.diceCard img { display: block; width: 100%; border-radius: 8px; margin-top: 12px; }
+.diceCard img[hidden], .diceCard[hidden] { display: none; }
+#diceValues { font-size: 1.8rem; font-weight: 650; margin: 8px 0; }
+
+.headlineActions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.modeButton {
+  padding: 8px 14px;
+  border: 1px solid #b4c7b6;
+  border-radius: 7px;
+  background: #edf2e9;
+  color: #294732;
+  font-size: 13px;
+}
+.modeButton:hover { background: #e1eadc; }
+.modeButton[aria-pressed="true"] {
+  background: #294732;
+  border-color: #294732;
+  color: #fff;
+}
+.evaluationPanel {
+  margin-bottom: 14px;
+  border-color: #b4c7b6;
+}
+.evaluationPanel[hidden], #manualControls[hidden] { display: none; }
+.evaluationChoices {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.evaluationChoices legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.evaluationCommands {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.evaluationChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafbf7;
+  cursor: pointer;
+}
+.evaluationChoice:hover { background: #f0f4ec; }
+.evaluationChoice:has(input:checked) {
+  border-color: #58805d;
+  background: #eaf1e4;
+}
+.evaluationChoice input { margin: 0; accent-color: #41724d; }
+.evaluationChoice span { display: grid; gap: 4px; }
+.evaluationChoice strong { font-size: 14px; font-weight: 600; }
+.evaluationDetails {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin: 18px 0;
+  padding: 16px;
+  border-radius: 8px;
+  background: #f3f5ee;
+}
+.evaluationDetails h3 {
+  margin: 0 0 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.evaluationDetails p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.evaluationChoice.unavailable { opacity: .55; cursor: default; }
+.evaluationActions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.evaluationActions label { display: flex; align-items: center; gap: 8px; }
+.evaluationActions [hidden] { display: none; }
+.evaluationActions select { padding: 8px 10px; }
+.evaluationResult { margin: 12px 0 0; line-height: 1.7; }
+.evaluationProgress {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 12px;
+  margin: 20px 0 0;
+}
+.evaluationProgress > div {
+  padding: 14px 16px;
+  border: 1px solid #dce3d8;
+  border-radius: 6px;
+  background: #f5f7f2;
+}
+.evaluationProgress dt { color: #52634e; font-size: 13px; }
+.evaluationProgress dd {
+  margin: 8px 0 0;
+  color: #294732;
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.evaluationNext dd { font-size: 18px; line-height: 1.5; }
+.evaluationActions .note { margin: 0; }
+.evaluationStart {
+  min-width: 100px;
+  flex-shrink: 0;
+  padding: 9px 20px;
+  border: 1px solid #294732;
+  border-radius: 6px;
+  background: #294732;
+  color: #fff;
+  font-weight: 600;
+}
+.evaluationStart:hover:not(:disabled) { background: #365c41; }
+.evaluationStart:disabled { opacity: .45; cursor: default; }
+@media (max-width: 850px) {
+  .evaluationCommands { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evaluationDetails { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 530px) {
+  .evaluationProgress { grid-template-columns: 1fr 1fr; }
+  .evaluationNext { grid-column: 1 / -1; }
+  .headlineActions { gap: 8px; }
+  .modeButton { padding: 7px 10px; }
+  .evaluationChoice { padding: 11px; }
+  .evaluationChoice strong { font-size: 13px; }
+  .evaluationActions { align-items: flex-start; flex-direction: column; gap: 10px; }
+}

@@ -2,7 +2,7 @@
 import time
 
 import numpy as np
-from bright2.adapters.ex001.observation import check_stationary
+from bright2.adapters.ex001.observation import observation_joint_deltas
 from bright2.core.motion.geometry import base_to_frame
 
 
@@ -75,7 +75,7 @@ def read_base_points(backend, start):
         cloud = clouds[-1]
         if cloud.header.frame_id != 'camera_head_front_depth_optical_frame':
             raise ValueError("头部深度点云坐标系不匹配")
-        check_stationary(robot.check_body(), start)
+        observation_joint_deltas(robot.check_body(), start)
         transform = base_to_frame(backend.xml, cloud.header.frame_id, start)
         optical = read_points_numpy(cloud, field_names=('x', 'y', 'z'), skip_nans=True).reshape(-1, 3)
         return optical @ transform[:3, :3].T + transform[:3, 3]

@@ -2,7 +2,6 @@
 import time
 from bright2.execution.guards import check_dispatch
 from bright2.execution.plans import PlanStore
-from bright2.execution.plans import PLAN_TTL_S
 
 from bright2.capabilities.registry import validate_call
 from bright2.contracts import CapabilityError
@@ -30,7 +29,7 @@ class Engine:
 
     def tick(self):
         if not self.closed:
-            self.backend.tick(monitor=self.fault is None)
+            self.backend.tick(monitor=True)
 
     def trip(self, exc):
         self.fault = {"code": "SESSION_FAULT", "message": str(exc)}
@@ -50,7 +49,7 @@ class Engine:
                 self.plans.clear()
                 plan = self.backend.plan(name, args)
                 token = self.plans.issue(plan, self.revision)
-                return result(request, "planned", data={"plan_id": token, "valid_for_s": PLAN_TTL_S,
+                return result(request, "planned", data={"plan_id": token, "valid_for_s": None,
                     "state_revision": self.revision, "summary": plan["summary"],
                     "artifact": plan.get("artifact")}, checks={"planning": "passed", "task": "unknown"})
             if name == "motion.move_target":
@@ -98,7 +97,6 @@ class Engine:
         except Exception as exc:
             if name == "session.close":
                 # Close can idle/deactivate a controller before losing feedback.
-                # Its support precondition raises CapabilityError above, before effects.
                 recovery = self.trip(exc)
                 return failure(request, CapabilityError("CLOSE_UNCONFIRMED", str(exc), status="unknown",
                     data={"stop": recovery, "closed": False}), executed=None)

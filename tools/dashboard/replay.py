@@ -27,6 +27,18 @@ def records(path):
                     continue  # A concurrent append may still be incomplete.
 
 
+def phase_folders(folder):
+    """Keep the Case 4 workflow and its two sibling records together."""
+    folders = [folder]
+    meta = read(folder / "run.json", {})
+    if meta.get("case") == 4 and meta.get("phase_records"):
+        for suffix in ("flip", "game"):
+            child = folder.with_name(folder.name + "-" + suffix)
+            if child.is_dir() and not child.is_symlink():
+                folders.append(child)
+    return folders
+
+
 def observation(data, cal_id, camera):
     if data.get("depth_verified") is not True or data.get("calibration_id") != cal_id:
         return None
@@ -84,6 +96,8 @@ def legacy_events(folder):
     order = ("die", "locate", "center-plan", "center", "open", "regrasp-plan", "regrasp",
              "close", "release", "home-plan", "home-execute", "lift-plan", "lift", "plan",
              "approach", "cover", "shake", "image", "read")
+    if folder.name.startswith("reveal-"):
+        order = ("plan", "reveal-plan", "lift", "die", "image", "read", "replace-plan", "replace")
     def key(path):
         suffix = path.stem.removeprefix(folder.name+"-")
         rank = order.index(suffix) if suffix in order else len(order)
@@ -101,6 +115,8 @@ def legacy_events(folder):
         if (latest.get("request")==e["request"] and e["step"].startswith("motion.plan_")
                 and latest.get("target")):
             e["target"] = latest["target"]
+        if e["step"] == "perception.recognize_dice" and e["phase"] == "observed":
+            e["dice_result"] = {k: v for k, v in data.items() if k != "annotated_image_base64"}
         if e["step"] == "perception.locate_object" and e["phase"] == "observed":
             e["observation"] = data
         if e["phase"] == "planned":
@@ -164,6 +180,37 @@ def plan_frames(folder, model, events):
 
 
 def timeline(folder, stage):
+    result = stage_timeline(folder, stage)
+    parts = phase_folders(folder)[1:]
+    sources = set()
+    for child in parts:
+        meta = read(child / "run.json", {})
+        activity = read(child / "activity.json", {})
+        child_stage = dict(stage, started=meta.get("started", stage["started"]),
+                           updated=activity.get("updated", stage.get("updated", stage["started"])),
+                           outcome=activity.get("outcome") or "ended", error=activity.get("error"))
+        record = stage_timeline(child, child_stage, frame_folder=folder)
+        for event in record["events"]:
+            event["record_operation"] = child.name
+            # A child ending is a phase transition, not the end of the whole game.
+            if event.get("outcome"):
+                event["phase_outcome"] = event.pop("outcome")
+                event["phase"] = "completed"
+                event["step"] = "case4.flip" if child.name.endswith("-flip") else "case4.challenge"
+                event.pop("result", None)
+        result["events"].extend(record["events"])
+        result["frames"].extend(record["frames"])
+        result["journal"] = result["journal"] or record["journal"]
+        if record["frame_source"]:
+            sources.add(record["frame_source"])
+    if parts:
+        result["events"].sort(key=lambda event: (event["time"], bool(event.get("outcome"))))
+        result["frames"].sort(key=lambda frame: frame["time"])
+        result["frame_source"] = next(iter(sources)) if len(sources) == 1 else "mixed" if sources else None
+    return result
+
+
+def stage_timeline(folder, stage, *, frame_folder=None):
     raw = list(records(folder/"events.jsonl"))
     journal = bool(raw)
     if not journal:
@@ -196,7 +243,8 @@ def timeline(folder, stage):
             view = basis(*(frame(s+"_arm_base_link")[:3,3] for s in ("left","right")))
     except (FileNotFoundError, KeyError, ValueError):
         pass
-    frames = recorded_frames(folder,model)
+    samples = frame_folder if frame_folder and (frame_folder / "joints.jsonl").is_file() else folder
+    frames = recorded_frames(samples,model)
     frames = [f for f in frames if started <= f["time"] <= raw[-1]["time"]]
     source = "measured" if frames else None
     if not frames and model is not None:
@@ -209,7 +257,10 @@ def timeline(folder, stage):
     cursor = 0
     for item in raw:
         stamp = max(events[-1]["time"] if events else started,item["time"])
-        e = {k:item[k] for k in ("step","request","phase","details","error","outcome","result","object") if k in item}
+        e = {k:item[k] for k in ("step","request","phase","details","error","outcome","result","object","dice_result","completion",
+                               "roll_number","dice_value","cumulative_total","decision","decision_reason","read_attempt",
+                               "current_action","next_action") if k in item}
+        e["task"] = stage["task"]
         e["time"] = stamp
         while cursor < len(frames) and frames[cursor]["time"] <= stamp:
             view, q = frames[cursor]["view"], frames[cursor]["joints"]

@@ -27,13 +27,14 @@ from bright2.contracts import ID_PATTERN, atomic_json
 sys.path.insert(0,str(ROOT))
 from tools.dashboard.geometry import Model, point
 from tools.dashboard import replay
-from tools.dashboard.launcher import STAGES, StageBusy, StageLauncher
+from tools.dashboard.launcher import STAGES, CASE_NAMES, StageBusy, StageLauncher
 from tools.dashboard.replay import read
 
 STORE = ROOT/".build/dashboard"
 RUNS = ROOT/".build/stages"
 CALIB = ROOT/"calibration/urdf-fixed.json"
 TASKS = {task: spec[2] for task, spec in STAGES.items()}
+TASKS.update(CASE_NAMES)
 KINDS = {"cup":"骰盅", "die":"白色大骰子"}
 
 
@@ -50,12 +51,34 @@ def run_info(folder):
     if folder.is_symlink() or not folder.is_dir():
         return None
     meta = read(folder/"run.json", {})
-    task = meta.get("task") or {"grasp":"grasp_cup","reset":"release_and_home","reveal":"reveal_and_read_dice",
-                                "cover":"cover_dice","shake":"shake_cup"}.get(folder.name.split("-")[0])
+    prefix = folder.name.split("-")[0]
+    case_task = f"case{meta['case']}" if "case" in meta else None
+    task = meta.get("task") or case_task or {
+        "grasp":"grasp_cup", "reset":"release_and_home", "reveal":"reveal_and_read_dice",
+        "cover":"cover_dice", "shake":"shake_cup", "replace":"replace_cup",
+        **{name: name for name in CASE_NAMES},
+    }.get(prefix)
     if task not in TASKS:
         return None
     info = read(folder/"activity.json", {})
     active = owner_alive(meta)
+    parts = replay.phase_folders(folder)[1:]
+    arm = meta.get("arm")
+    if parts:
+        child = parts[-1]
+        child_info = read(child / "activity.json", {})
+        child_meta = read(child / "run.json", {})
+        if info.get("outcome"):
+            info = dict(child_info, **info)
+        elif child_info.get("outcome"):
+            # Keep the parent's transition visible until the next phase begins.
+            info = dict(child_info, **info)
+            info.pop("outcome", None)
+            info.pop("result", None)
+        else:
+            info = dict(info, **child_info)
+        arm = (info.get("result") or {}).get("arm") or child_meta.get("arm", arm)
+        info["phase_operations"] = [part.name for part in parts]
     if not meta and not info and not (folder/"requests").is_dir():
         return None
     start = meta.get("started") or folder.stat().st_mtime
@@ -66,16 +89,18 @@ def run_info(folder):
             info = dict(step=last.get("capability"),error=last.get("error"),phase=last.get("status"))
             if last.get("status") in ("failed","rejected","unknown"):
                 info["outcome"] = last["status"]
-    return dict(info, active=bool(active), name=TASKS[task], task=task, arm=meta.get("arm"),
+    return dict(info, active=bool(active), name=TASKS[task], task=task, arm=arm,
                 operation=folder.name, started=start, outcome=info.get("outcome") or (None if active else "ended"))
 
 
 def runs():
-    return [stage for folder in RUNS.iterdir() if (stage := run_info(folder))] if RUNS.is_dir() else []
+    stages = [stage for folder in RUNS.iterdir() if (stage := run_info(folder))] if RUNS.is_dir() else []
+    children = {operation for stage in stages for operation in stage.get("phase_operations", [])}
+    return [stage for stage in stages if stage["operation"] not in children]
 
 
 def summary(stage):
-    info = {k:stage[k] for k in ("operation","started","updated","name","task","arm","outcome","error") if k in stage}
+    info = {k:stage[k] for k in ("operation","started","updated","name","task","arm","outcome","error","phase_operations") if k in stage}
     console = STORE / "launches" / stage["operation"] / "console.log"
     if console.is_file():
         info["console_log"] = str(console)
@@ -120,7 +145,7 @@ class Workspace:
         self.stage = None
         self.launcher = StageLauncher(ROOT)
         self.zone = read(STORE/"zone.json")
-        self.reading = False
+        self.reading = 0
         self.notes = {}
         self.stop = threading.Event()
         self.child = None
@@ -222,7 +247,8 @@ class Workspace:
             if self.view is not None:
                 objects = {name:replay.object_in_view(obj,self.view) for name,obj in self.objects.items()}
                 if stage:
-                    if stage["active"] and stage.get("task")=="grasp_cup":
+                    if stage["active"] and (stage.get("task") in CASE_NAMES or
+                                            stage.get("task") in ("grasp_cup", "reveal_and_read_dice", "replace_cup")):
                         current = stage.get("observations")
                         if current is not None:
                             objects = {}
@@ -244,17 +270,13 @@ class Workspace:
                         sensor=self.sensor, mode=self.mode, ready=self.ready, arms=self.arms or {},
                         objects=objects, targets=targets, target_status=target.get("status") if target else None,
                         stage={k:v for k,v in stage.items() if k not in ("observation","observations","target","geometry","poses")} if stage else None,
-                        zone=zone, locating=self.reading, web_run=self.launcher.status(), notes=dict(self.notes))
+                        zone=zone, locating=bool(self.reading), web_run=self.launcher.status(), notes=dict(self.notes))
 
     def locate(self):
         with self.lock:
-            if self.reading:
-                return False
             if self.view is None or self.received is None or time.time()-self.received>2:
                 raise ValueError("等待实时关节反馈后再定位")
-            if (self.stage and self.stage["active"]) or (self.launcher.status() or {}).get("running"):
-                raise ValueError("阶段运行中，请在结束后手动更新定位")
-            self.reading=True
+            self.reading += 1
             self.notes={}
         threading.Thread(target=self.locate_pair,daemon=True).start()
         return True
@@ -264,9 +286,6 @@ class Workspace:
             settings = load_posebridge_settings(DEFAULT_PATH) if DEFAULT_PATH.is_file() else dict(DEFAULT_POSEBRIDGE)
             for key, selector in (("cup","dice_cup"),("die","white_die")):
                 try:
-                    with self.lock:
-                        if self.stage and self.stage["active"]:
-                            raise ValueError("阶段已启动，已略过定位")
                     with tempfile.TemporaryDirectory(dir=STORE) as tmp:
                         r = request_pose(settings,Path(tmp),obj=selector)
                     if validate_result(r,settings,expected_object=KINDS[key]) is None:
@@ -287,7 +306,7 @@ class Workspace:
                         self.notes[key]=str(exc)
         finally:
             with self.lock:
-                self.reading=False
+                self.reading -= 1
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -344,6 +363,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/history":
             return self.send(200,sorted((summary(s) for s in runs() if not s["active"]),
                                         key=lambda s:s["started"],reverse=True))
+        image_match = re.fullmatch(rf"/api/stage-image/({ID_PATTERN})/({ID_PATTERN})", path)
+        if image_match:
+            for run in replay.phase_folders(RUNS / image_match[1]):
+                folder = run / "observations" / image_match[2]
+                annotated = folder / "annotated"
+                image = annotated if annotated.is_file() else folder / "head.jpg"
+                if image.is_file():
+                    mime = read(folder / "annotated.json", {}).get("media_type", "image/jpeg") if image == annotated else "image/jpeg"
+                    return self.send(200, image.read_bytes(), mime)
+            return self.send(404, {"error": "该次读点图像尚未保存"})
         log_match = re.fullmatch(rf"/api/stage-log/({ID_PATTERN})", path)
         if log_match:
             return self.stage_log(log_match[1], urlsplit(self.path).query)
@@ -375,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<size<=2048:
                 raise ValueError("请求大小无效")
             data=json.loads(self.rfile.read(size))
-            if self.path in ("/api/stage-start", "/api/stage-interrupt"):
+            if self.path in ("/api/stage-start", "/api/case-start", "/api/stage-interrupt"):
                 caller = urlsplit(origin or "")
                 if (caller.scheme not in ("http", "https") or caller.hostname not in ("localhost", "127.0.0.1", "::1")
                         or caller.netloc != self.headers.get("Host")):
@@ -385,7 +414,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("缺少当前运行编号")
                     return self.send(202, w.launcher.interrupt(data["operation"]))
                 with w.lock:
-                    launched = w.launcher.start(data, lambda: w.reading or (stage_snapshot() or {}).get("active"))
+                    start = w.launcher.start_case if self.path == "/api/case-start" else w.launcher.start
+                    launched = start(data)
                 return self.send(202, launched)
             if self.path=="/api/zone":
                 zone=validate_zone(data)

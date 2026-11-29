@@ -107,7 +107,9 @@ CAPABILITIES = [{'name': 'motion.plan_cup',
   'input_schema': {'type': 'object', 'properties': {'arm': {'type': 'string', 'enum': ['left', 'right']},
       'frame': {'type': 'string', 'enum': ['base_link', 'left_neutral', 'right_neutral']},
       'delta_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3},
-      'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
+      'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'},
+      'interpolate_cartesian': {'type': 'boolean', 'default': True,
+                                'description': 'False sends only the displaced endpoint; the native planner chooses the intermediate path'}},
       'required': ['arm', 'frame', 'delta_m', 'calibration_id'], 'additionalProperties': False},
   'requires_session': False, 'requires_execute': False, 'source': 'bright2.core.motion.cartesian.plan_pose',
   'success_checks': ['same-session calibration; explicit displacement frame',
@@ -117,32 +119,60 @@ CAPABILITIES = [{'name': 'motion.plan_cup',
   'validation': 'offline_tests; physical acceptance pending: docs/STATUS.md'}]
 
 for name, description, properties, source, checks in (
-    ('motion.plan_reveal_cup', '持盅抬升并向远离相机的方向稍作旋转',
+    ('motion.plan_reveal_cup', '持盅同步上抬、沿网页 Y 轴侧移并侧倾',
      {'height_m': {'type': 'number'}, 'tilt_deg': {'type': 'number'},
+      'lateral_m': {'type': 'number', 'default': .1,
+                    'description': 'Side translation toward the held arm in the dashboard Y direction; negative reverses direction'},
       'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
      'bright2.core.motion.reveal.reveal', ['controller completion; gripper and pose deviations recorded']),
-    ('motion.plan_replace_cup', '恢复提盅前的朝向并下降盖回原位', {},
+    ('motion.plan_replace_cup', '按上方、盖回两个目标恢复杯口位置和杯轴方向，绕杯轴自由旋转',
+     {'restore_position': {'type': 'boolean', 'default': True,
+                           'description': 'False restores the pre-reveal orientation at the current TCP position'},
+      'target_position_base_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3,
+                                 'description': 'Optional absolute TCP position in base_link; overrides restore_position while restoring the pre-reveal orientation'},
+      'target_die_base_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3,
+                            'description': 'Observed die point in base_link; align the restored cup mouth XY to this point while preserving the pre-reveal cover height and cup-axis direction'},
+      'target_cup_center_base_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3,
+                                   'description': 'Optional cup-center target in base_link. Takes precedence over restoration options; plans one native target with current cup-axis direction and free axial rotation, without requiring a saved reveal pose'}},
      'bright2.core.motion.reveal.replace', ['controller completion; final pose deviations recorded']),
-    ('motion.plan_cover', '用当前持盅臂将杯口沿抛物线移到白骰上方并竖直落罩',
+    ('motion.plan_cover', '按抬起、骰子上方、罩骰三个目标搬运，绕杯轴自由旋转',
      {'frame': {'type': 'string', 'enum': ['left_neutral', 'right_neutral']},
       'position_m': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 3, 'maxItems': 3},
-      'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'}},
+      'calibration_id': {'type': 'string', 'pattern': '[a-f0-9]{64}'},
+      'motion_preference': {'type': 'string', 'enum': ['distance_heading', 'minimize_joint4'],
+                            'default': 'distance_heading',
+                            'description': 'minimize_joint4 prefers the original heading and penalizes J4 travel when ranking equally accurate IK solutions'},
+      'path_style': {'type': 'string', 'enum': ['arc', 'lift_translate_lower'], 'default': 'lift_translate_lower',
+                     'description': 'lift_translate_lower supplies only three key targets: raised cup, above the die, and covered die'},
+      'lift_height_m': {'type': 'number', 'default': .10,
+                        'description': 'Initial cup lift for lift_translate_lower, in meters'},
+      'orientation_policy': {'type': 'string', 'enum': ['distance_heading', 'free_cup_axis'],
+                             'default': 'free_cup_axis',
+                             'description': 'free_cup_axis solves for cup-mouth position and cup-axis direction without prescribing rotation about that axis'},
+      'joint4_motion_weight': {'type': 'number', 'default': 1.5,
+                               'description': 'J4 squared-travel cost relative to other joints; larger values prefer less J4 motion'}},
      'bright2.core.motion.cover.plan_cover', ['local depth plane and native path; rim and closed-end heights recorded']),
-    ('motion.plan_center_cup', '持盅沿桌面移向双臂前向中线，再落盅', {},
+    ('motion.plan_center_cup', '持盅先微抬，再沿桌面移向双臂前向中线并落盅',
+     {'forward_distance_m': {'type': 'number',
+                             'description': 'Optional signed horizontal cup-mouth distance forward from the arm-base line; omission preserves the current forward position'}},
      'bright2.adapters.ex001.shake_setup.center', ['table-relative placement path; initial gripper position and release rim height recorded']),
-    ('motion.plan_side_regrasp', '张爪从落盅位置侧退、绕杯转向并侧向进近', {},
+    ('motion.plan_side_regrasp', '张爪后竖直抬高、单臂回零，到原预抓点后直线进近', {},
      'bright2.adapters.ex001.shake_setup.regrasp', ['completed open command and native approach path; gripper position and available shake travel recorded']),
     ('motion.plan_two_joint_shake', '规划持盅臂 J1/J5 同向往复并返回起点', {},
      'bright2.core.motion.two_joint_shake.prepare',
      ['vendor joint limits; planner sweep, observed cycles, return and sync error recorded']),
 ):
     inputs = {'arm': {'type': 'string', 'enum': ['left', 'right']}, **properties}
+    required = (['arm'] if name in ('motion.plan_replace_cup', 'motion.plan_center_cup')
+                else [key for key, value in inputs.items() if 'default' not in value])
     CAPABILITIES.append(dict(name=name, description=description, implementation='available', effect='plan',
         handler='session', input_schema=dict(type='object', properties=inputs,
-            required=list(inputs), additionalProperties=False),
+            required=required, additionalProperties=False),
         requires_session=False, requires_execute=False, source=source, success_checks=checks,
         limitations=['nominal 93 mm cup and 15 mm die; no grasp or tabletop contact sensing'],
-        validation='offline tests; physical acceptance pending: docs/STATUS.md'))
+        validation=('not run; user requested no validation' if name in (
+            'motion.plan_reveal_cup', 'motion.plan_replace_cup', 'motion.plan_center_cup')
+            else 'offline tests; physical acceptance pending: docs/STATUS.md')))
 
 
 def plan(self, name, args):
@@ -180,8 +210,10 @@ def plan(self, name, args):
         if not np.isfinite(delta).all() or np.linalg.norm(delta) < .000001:
             raise CapabilityError('INVALID_INPUT', 'Linear displacement must be finite and nonzero')
         target[:3, 3] += frame_base[:3, :3] @ delta
-        trajectory, goal, end, info = plan_pose(self.robot, self.models, self.base_arm, start, target, arm=side)
-        info.update(frame=args['frame'], displacement_m=args['delta_m'])
+        interpolate = args.get('interpolate_cartesian', True)
+        trajectory, goal, end, info = plan_pose(
+            self.robot, self.models, self.base_arm, start, target, arm=side, linear=interpolate)
+        info.update(frame=args['frame'], displacement_m=args['delta_m'], interpolate_cartesian=interpolate)
     elif name in ('motion.plan_cover', 'motion.plan_center_cup', 'motion.plan_two_joint_shake'):
         import numpy as np
         from bright2.adapters.ex001 import coupled_shake, tabletop
@@ -201,10 +233,15 @@ def plan(self, name, args):
             die = (self.base_arm @ kin.zero @ np.r_[args['position_m'], 1.])[:3]
             plane = tabletop.measure(self, start, die)
             trajectory, goal, end, info = cover.plan_cover(self.robot, self.models, self.base_arm,
-                start, side, plane, die, self.limits, center_offset, tcp_to_side=tcp_to_side)
+                start, side, plane, die, self.limits, center_offset, tcp_to_side=tcp_to_side,
+                motion_preference=args.get('motion_preference', 'distance_heading'),
+                path_style=args.get('path_style', 'lift_translate_lower'), lift_height_m=args.get('lift_height_m', .10),
+                orientation_policy=args.get('orientation_policy', 'free_cup_axis'),
+                joint4_motion_weight=args.get('joint4_motion_weight', 1.5))
         elif name == 'motion.plan_center_cup':
             from bright2.adapters.ex001.shake_setup import center
-            trajectory, goal, end, info = center(self, start, center_offset)
+            trajectory, goal, end, info = center(
+                self, start, center_offset, forward_distance_m=args.get('forward_distance_m'))
             info['calibration_id'] = self.calibration_id
         else:
             delay_s = two_joint_shake.DEFAULT_JOINT1_DELAY_MS/1000 if side == 'left' else 0.
@@ -237,12 +274,17 @@ def plan(self, name, args):
         if name == 'motion.plan_reveal_cup':
             if args['calibration_id'] != self.calibration_id:
                 raise CapabilityError('CALIBRATION_MISMATCH', 'Use this session calibration_id')
-            trajectory, goal, end, info = reveal.reveal(self, start, args['height_m'], args['tilt_deg'])
+            trajectory, goal, end, info = reveal.reveal(self, start, args['height_m'], args['tilt_deg'], args.get('lateral_m', .1))
+        elif args.get('target_cup_center_base_m') is not None:
+            trajectory, goal, end, info = reveal.place_center(self, start, args['target_cup_center_base_m'])
         else:
             saved = getattr(self, 'revealed_cup', None)
             if saved is None or saved['arm'] != side:
                 raise CapabilityError('MISSING_REVEAL_POSE', '本次运行尚无该臂的提盅前位姿')
-            trajectory, goal, end, info = reveal.replace(self, start)
+            trajectory, goal, end, info = reveal.replace(
+                self, start, restore_position=args.get('restore_position', True),
+                target_position_base_m=args.get('target_position_base_m'),
+                target_die_base_m=args.get('target_die_base_m'))
         info.update(gripper_controller_at_plan=grip_state, held_close_drift=grip_drift)
     elif name == 'motion.plan_side_regrasp':
         from bright2.adapters.ex001.shake_setup import regrasp
@@ -290,14 +332,12 @@ def plan(self, name, args):
             args.get("cycles", wrist_shake.DEFAULT_CYCLES), arm.checked_compute, arm=side)
         goal, end = start, start
     elif name == "motion.plan_home":
-        if self.load_may_be_held:
-            raise CapabilityError("LOAD_NOT_RELEASED", "Release/support the held object before home")
         sequence, _, _ = prepare_home(self.robot, self.solution, self.xml)
         self.robot.verify_home_interfaces()
         stage = sequence[0]
         trajectory, start, end, goal = stage["trajectory"], stage["start"], stage["goal"], stage["goal"]
         info = {"kind": "project_home", "motion": stage.get("motion"), "home_body": HOME_BODY,
-                "load_declaration": "empty", "home_on_session_exit": False}
+                "load_may_be_held": self.load_may_be_held, "home_on_session_exit": False}
     else:
         raise CapabilityError("UNKNOWN_CAPABILITY", "Unsupported motion plan")
     info["arm"] = side
@@ -341,8 +381,6 @@ def check_plan(self, plan):
         observe_open_command(self, plan['pre_execution_drift'].setdefault('open_gripper', {}))
     if plan["kind"] == "motion.plan_wrist_shake":
         keyboard_shake.require_closed_session(self.robot, self.gripper)
-    if plan["kind"] == "motion.plan_home" and self.load_may_be_held:
-        raise CapabilityError("LOAD_NOT_RELEASED", "Home cannot follow an unreleased close command")
 
 def execute(self, plan):
     self.require_plan_arm(plan)
@@ -428,8 +466,7 @@ def execute(self, plan):
                         event['feedback']['completion_source'] = 'trajectory_controller'
                         if plan['kind'] == 'motion.plan_reveal_cup':
                             self.revealed_cup = dict(arm=plan['arm'],
-                                restore_tcp_base=summary['restore_tcp_base'],
-                                raised_tcp_base=summary['raised_tcp_base'])
+                                restore_tcp_base=summary['restore_tcp_base'])
                         else:
                             self.revealed_cup = None
                     elif plan['kind'] == 'motion.plan_center_cup':

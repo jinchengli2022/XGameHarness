@@ -8,17 +8,11 @@ from bright2.core.motion.cover import rim_heights
 
 
 def check_gripper(backend, diagnostics=None):
-    if not backend.load_may_be_held or backend.gripper.pending:
-        raise ValueError('请选择已闭合并持盅的手臂')
     grip = backend.gripper
     states = backend.robot.controllers()
     status = states.get(grip.controller)
-    if status not in ('active', 'inactive') or states.get(backend.selected_arm+'_gripper_auto_zero_controller') == 'active':
-        raise ValueError(f'{grip.controller} 不可用或夹爪正在自动归零')
     reading = grip.state()
     reference = getattr(backend, 'held_close_position', None)
-    if status == 'inactive' and reference is None:
-        raise ValueError(f'{grip.controller} 未激活，缺少该臂的已完成闭爪反馈，无法恢复夹持')
     if diagnostics is not None:
         record_gripper_age(diagnostics, reading)
         if reference is not None:
@@ -27,21 +21,17 @@ def check_gripper(backend, diagnostics=None):
 
 
 def resume_gripper(backend, plan, event):
-    """Restore the recorded close target after switching arm mode, before arm motion."""
+    """Send the close target when reactivating the gripper before arm motion."""
     state = check_gripper(backend, event)
     if state == 'active' and not plan.get('resume_gripper'):
         return
-    reference = getattr(backend, 'held_close_position', None)
-    if reference is None:
-        raise ValueError('缺少已完成的闭爪记录')
     grip = backend.gripper
-    print(f'{grip.controller} 恢复上次闭爪目标，当前机械臂保持原位。', file=sys.stderr, flush=True)
+    print(f'{grip.controller} 执行闭爪命令，当前机械臂保持原位。', file=sys.stderr, flush=True)
     report = {}
     event['gripper_resume'] = report
     grip.execute('c', report)
     record_gripper_drift(report, grip.state(), plan['gripper_start'])
-    if report.get('status') not in ('closed_reached', 'close_not_fully_reached') or check_gripper(backend, report) != 'active':
-        raise RuntimeError('恢复夹持后闭爪命令未完成或控制器未激活')
+    check_gripper(backend, report)
     from bright2.core.motion.arm import start_drift
     report['arm_start_drift'] = start_drift(backend.current(), plan['start'])
 
@@ -58,8 +48,7 @@ def rim_range(samples):
 def execute(backend, plan, event):
     arm, robot = plan['arm'], backend.robot
     start, summary = plan['start'], plan['summary']
-    if check_gripper(backend, event) != 'active':
-        raise RuntimeError('执行前持盅夹爪控制器已停用')
+    check_gripper(backend, event)
     moving = reference.moving_names(arm)
     observer = Feedback(robot, backend.gripper, start, moving)
     plane = summary.get('table_plane')

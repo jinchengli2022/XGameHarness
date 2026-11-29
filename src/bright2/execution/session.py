@@ -1,4 +1,5 @@
 """Persistent controller owner. RPC thread never touches ROS; main thread does."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -23,9 +24,9 @@ class SessionServer:
     def __init__(self, work, engine, cancel):
         self.work, self.engine, self.cancel = Path(work), engine, cancel
         self.lock = threading.RLock()
-        self.pending = None
+        self.pending = deque()
         self.active = None
-        self.stop_ticket = None
+        self.stop_tickets = []
         self.journal = RequestJournal(work)
         self.records = self.journal.records
         self.cached = {}
@@ -40,12 +41,14 @@ class SessionServer:
         return self.journal.lookup(request_id)
 
     def status(self):
-        return {"session_id": self.work.name.removeprefix("bright2-agent-"), "allow_motion": self.engine.allow_motion,
-                "closed": self.engine.closed, "fault": self.engine.fault,
-                "state_revision": self.engine.revision, "active_request": self.active,
-                "pending_request": None if self.pending is None else self.pending["request_id"],
-                "last_stop": self.last_stop, "cached_robot_state": self.cached,
-                "cache_age_s": None if self.cached_at is None else time.monotonic() - self.cached_at}
+        with self.lock:
+            return {"session_id": self.work.name.removeprefix("bright2-agent-"), "allow_motion": self.engine.allow_motion,
+                    "closed": self.engine.closed, "fault": self.engine.fault,
+                    "state_revision": self.engine.revision, "active_request": self.active,
+                    "pending_request": self.pending[0]["request_id"] if self.pending else None,
+                    "pending_requests": [request["request_id"] for request in self.pending],
+                    "last_stop": self.last_stop, "cached_robot_state": self.cached,
+                    "cache_age_s": None if self.cached_at is None else time.monotonic() - self.cached_at}
 
     def submit(self, request):
         request_envelope(request)
@@ -70,18 +73,14 @@ class SessionServer:
             if self.engine.closed:
                 return failure(request, CapabilityError("SESSION_CLOSED", "Session is closed"))
             if name == "session.stop":
-                if self.stop_ticket is not None:
-                    return failure(request, CapabilityError("BUSY", "A stop is already pending; query its request ID"))
                 answer = result(request, "running", data={"stop_requested": True}, executed=None)
                 self.save_record(request_id, {"fingerprint": digest, "result": answer})
-                self.stop_ticket = request
+                self.stop_tickets.append(request)
                 self.cancel.set()
                 return answer
-            if self.active is not None or self.pending is not None or self.stop_ticket is not None:
-                return failure(request, CapabilityError("BUSY", "Only one operation is allowed; commands are not queued"))
             answer = result(request, "running", executed=None)
             self.save_record(request_id, {"fingerprint": digest, "result": answer})
-            self.pending = request
+            self.pending.append(request)
             return answer
 
     def complete(self, request, answer):
@@ -91,28 +90,36 @@ class SessionServer:
 
     def cycle(self):
         with self.lock:
-            stop = self.stop_ticket
-            request = self.pending
-            if stop:
-                self.stop_ticket = None
-                if request:
-                    self.complete(request, failure(request, CapabilityError("CANCELLED", "Cancelled before execution")))
-                    self.pending = None
-            elif request:
-                self.pending = None
+            stops = self.stop_tickets
+            self.stop_tickets = []
+            request = None
+            if stops:
+                while self.pending:
+                    queued = self.pending.popleft()
+                    self.complete(queued, failure(queued, CapabilityError("CANCELLED", "Cancelled before execution")))
+            elif self.pending:
+                request = self.pending.popleft()
                 self.active = request["request_id"]
-        if stop:
+        if stops:
             self.cancel.clear()
             self.last_stop = self.engine.stop()
             if self.engine.fault is None:
                 self.engine.fault = {"code": "SESSION_STOPPED", "message": "Stop requested; inspect and close this session before resuming"}
-            status = "succeeded" if self.last_stop.get("idle_confirmed") else "unknown"
-            self.complete(stop, result(stop, status, data=self.last_stop, executed=self.last_stop.get("control_changed", False)))
+            status = "failed" if self.last_stop.get("error") else "succeeded"
+            for stop in stops:
+                self.complete(stop, result(stop, status, data=self.last_stop, executed=self.last_stop.get("control_changed", False)))
         elif request:
             answer = self.engine.dispatch(request)
             self.complete(request, answer)
             with self.lock:
                 self.active = None
+                if self.engine.closed:
+                    while self.pending:
+                        queued = self.pending.popleft()
+                        self.complete(queued, failure(queued, CapabilityError("SESSION_CLOSED", "Session closed before execution")))
+                    for stop in self.stop_tickets:
+                        self.complete(stop, result(stop, "succeeded", data={"closed": True}, executed=False))
+                    self.stop_tickets.clear()
         else:
             try:
                 self.engine.tick()

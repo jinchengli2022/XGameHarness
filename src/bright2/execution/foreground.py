@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import queue
 import signal
-import socket
 import sys
 import threading
 import time
@@ -22,7 +21,7 @@ class StageController:
         self.host = host
         self.grasp_origin_offset_m = None
         self.tcp_to_side_grasp = None
-        self.invalidate_cover_on_move = job['task'] == 'shake_cup'
+        self.invalidate_cover_on_move = job['task'] in ('shake_cup', 'reveal_and_read_dice')
 
     def invoke(self, operation, capability, inputs, execute=False):
         req = dict(request_id=operation, capability=capability, input=inputs, execute=execute)
@@ -64,9 +63,10 @@ class StageController:
                         self.backend.report_grasp = None
                 else:
                     reply = self.engine.dispatch(req)
-                if (self.job["task"] == "shake_cup" and capability == "gripper.command"
+                if (self.job["task"] in ("shake_cup", "replace_cup") and capability == "gripper.command"
                         and inputs.get("command") == "close" and reply["checks"].get("gripper_command") == "completed"):
-                    # Stage 3 closes again with a side grasp after the cup is seated.
+                    # Both stages close again after releasing the cup onto the table.
+                    self.backend.grasp_origin_offset_m = self.grasp_origin_offset_m
                     self.backend.tcp_to_side_grasp = self.tcp_to_side_grasp
                     self.backend.held_close_position = reply["data"]["feedback"]["position_rad"]
                 if (capability == "gripper.command" and
@@ -97,6 +97,8 @@ class StageController:
                     update["target"] = dict(arm=inputs.get("arm"), frame="base_link", matrix=matrix, status="planned")
                 elif capability == "motion.plan_home":
                     update["target"] = dict(frame="home", body=summary["home_body"], status="planned")
+            if capability == "perception.recognize_dice" and reply["status"] == "observed":
+                update["dice_result"] = {k: v for k, v in data.items() if k != "annotated_image_base64"}
             if capability == "perception.locate_object" and reply["status"] == "observed":
                 update["observation"] = {key: data.get(key) for key in (
                     "center_camera_m", "cup_center_camera_m", "cup_opening_direction_camera", "timestamp_ms",
@@ -118,6 +120,8 @@ class StageController:
             data.update(observation_id=oid, timestamp_s=capture["data"]["timestamp_s"])
             reply = result(req, "observed", data=data, checks={"task": "unknown"})
             reply["artifacts"] = [f"observations/{oid}/head.jpg"]
+            if data.get("annotated_image_artifact"):
+                reply["artifacts"].append(data["annotated_image_artifact"])
             return reply
         begin = self.engine.dispatch(dict(req, capability="_perception.begin", input=dict(
             object=args["object"], settings=self.job["settings"], require_depth=args.get("require_depth", True))))
@@ -147,26 +151,31 @@ def run_stage(work, job, cancelled, host, factory, publish=None):
         ctl = StageController(backend, job, host, publish)
         held = host("held_arm")
         arm = job["arm"] or held or "left"
-        if job["execute"] and held and held != arm:
-            raise CapabilityError("LOAD_ARM_LOCKED", f"请使用记录中的持物臂 {held}")
-        if tag in ('cover_dice', 'shake_cup') and not held:
-            raise CapabilityError("HELD_ARM_REQUIRED", "请先用阶段 1 夹持骰盅")
-        if tag in ('cover_dice', 'shake_cup', 'reveal_and_read_dice'):
+        if tag in ('cover_dice', 'shake_cup', 'reveal_and_read_dice', 'replace_cup'):
             backend.held_close_position = host("held_close_position", arm=arm)
-        if held and (tag in ('cover_dice', 'shake_cup', 'reveal_and_read_dice') or
+        if (tag in ('cover_dice', 'shake_cup', 'reveal_and_read_dice', 'replace_cup') or
                      (tag == 'call' and request['capability'] in ('motion.plan_cover', 'motion.plan_center_cup', 'motion.plan_two_joint_shake'))):
             geometry = host('held_grasp_geometry', arm=arm) or {}
             backend.grasp_origin_offset_m = geometry.get('grasp_origin_offset_m')
             backend.tcp_to_side_grasp = geometry.get('tcp_to_side_grasp')
-        if tag == 'shake_cup' or (held and tag == 'call' and request['capability'] == 'motion.plan_center_cup'):
+        if tag == 'shake_cup' or (tag == 'call' and request['capability'] == 'motion.plan_center_cup'):
             backend.cover_table = host('get_cover_table', arm=arm, calibration_id=backend.calibration_id)
             ctl.grasp_origin_offset_m = backend.grasp_origin_offset_m
         backend.select_arm(arm)
-        backend.load_may_be_held = bool(held) or tag == "reveal_and_read_dice"
+        backend.load_may_be_held = held == arm or tag in ("cover_dice", "shake_cup", "reveal_and_read_dice", "replace_cup")
         stage_inputs = job['inputs']
         if tag == 'cover_dice':
             cover_start = host('begin_cover', arm=arm, calibration_id=backend.calibration_id)
-            stage_inputs = dict(stage_inputs, white_die=cover_start['white_die'])
+            white_die = cover_start['white_die']
+            if white_die is None:
+                from atomic.grasp_cup.actions import locate_die
+                observed = locate_die(ctl, op+'-die')['data']
+                frame = arm+'_neutral'
+                white_die = dict(frame=frame, position_m=observed['object_frames'][frame]['xyz_m'],
+                                 observation_id=observed['observation_id'], calibration_id=observed['calibration_id'])
+            stage_inputs = dict(stage_inputs, white_die=white_die)
+        elif tag == 'replace_cup':
+            host('begin_replace', arm=arm)
         if tag == "reveal_and_read_dice" and not held:
             host("hold", arm=arm)
         if tag != "call":
@@ -178,7 +187,8 @@ def run_stage(work, job, cancelled, host, factory, publish=None):
         from atomic.grasp_cup.__main__ import grasp
         from atomic.release_and_home.__main__ import release_and_home
         from atomic.reveal_and_read_dice.__main__ import reveal
-        stages = {"cover_dice": cover, "shake_cup": shake, "grasp_cup": grasp, "release_and_home": release_and_home, "reveal_and_read_dice": reveal}
+        from atomic.replace_cup.__main__ import replace
+        stages = {"cover_dice": cover, "shake_cup": shake, "grasp_cup": grasp, "release_and_home": release_and_home, "reveal_and_read_dice": reveal, "replace_cup": replace}
         reply = stages[tag](ctl, op, arm, **stage_inputs)
     except StepFailed as exc:
         return exc.reply
@@ -187,12 +197,9 @@ def run_stage(work, job, cancelled, host, factory, publish=None):
     finally:
         try:
             stopped = backend.stop()
-            if backend.enabled and not stopped.get("idle_confirmed"):
-                raise RuntimeError("机械臂空闲状态未确认")
         finally:
             backend.robot.close()
-    # Commit only after execution feedback and stage cleanup have both succeeded,
-    # while the foreground stage still owns its abstract socket.
+    # Save geometry after the stage and its cleanup complete.
     if tag == 'grasp_cup' and reply.get('status') == 'completed':
         try:
             host('save_grasp_die', arm=arm, white_die=reply['white_die'])
@@ -200,9 +207,11 @@ def run_stage(work, job, cancelled, host, factory, publish=None):
             return failure(request, CapabilityError('DIE_HANDOFF_FAILED',
                 f'闭爪命令已完成，保存白骰位置失败：{exc}', status='failed',
                 data={'close_command_completed': True}), executed=True)
-    if tag == 'cover_dice' and reply.get('status') == 'completed':
+    if tag in ('cover_dice', 'replace_cup') and reply.get('status') == 'completed':
         try:
-            host('save_cover_table', arm=arm, grasp=cover_start['grasp'], table=reply['table'])
+            updated_die = {'white_die': reply['white_die']} if tag == 'replace_cup' else {}
+            grasp = reply['grasp'] if tag == 'replace_cup' else cover_start['grasp']
+            host('save_cover_table', arm=arm, grasp=grasp, table=reply['table'], **updated_die)
         except CapabilityError as exc:
             return failure(request, CapabilityError('TABLE_HANDOFF_FAILED',
                 f'罩骰动作已完成，保存桌面记录失败：{exc}', status='failed',
@@ -249,23 +258,17 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, cancel)
     threading.Thread(target=read_host, daemon=True).start()
-    with socket.socket(socket.AF_UNIX) as active:
-        try:
-            if job["execute"]:
-                try:
-                    active.bind(b"\0ex001-harness-stage-v1")
-                except OSError as exc:
-                    raise CapabilityError("STAGE_BUSY", "另一个 harness 运动阶段正在运行") from exc
-            def publish(update):
-                wire.write(dumps({"event": "progress", "update": update}) + "\n")
-            reply = run_stage(work, job, cancelled, host, RosBackend, publish)
-        except Exception as exc:
-            request = job["inputs"] if job["task"] == "call" else {"request_id": job["operation"], "capability": job["task"]}
-            if isinstance(exc, CapabilityError):
-                reply = failure(request, exc)
-            else:
-                reply = failure(request, CapabilityError("STAGE_FAILED", str(exc), status="unknown"), executed=None)
-        wire.write(dumps({"event": "result", "reply": reply}) + "\n")
+    try:
+        def publish(update):
+            wire.write(dumps({"event": "progress", "update": update}) + "\n")
+        reply = run_stage(work, job, cancelled, host, RosBackend, publish)
+    except Exception as exc:
+        request = job["inputs"] if job["task"] == "call" else {"request_id": job["operation"], "capability": job["task"]}
+        if isinstance(exc, CapabilityError):
+            reply = failure(request, exc)
+        else:
+            reply = failure(request, CapabilityError("STAGE_FAILED", str(exc), status="unknown"), executed=None)
+    wire.write(dumps({"event": "result", "reply": reply}) + "\n")
 
 
 if __name__ == "__main__":

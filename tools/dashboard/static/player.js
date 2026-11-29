@@ -1,26 +1,61 @@
 const $=id=>document.getElementById(id);
 export const steps={'perception.locate_object':'物体定位','motion.plan_cup':'抓取规划','motion.execute':'执行轨迹',
-  'gripper.command':'夹爪指令','motion.plan_home':'复位规划','motion.plan_linear':'直线规划','observation.capture':'拍照',
+  'gripper.command':'夹爪指令','cup.settle':'等待骰盅自然落下','motion.plan_home':'复位规划','motion.plan_linear':'直线规划','observation.capture':'拍照',
   'perception.recognize_dice':'点数识别','motion.plan_cover':'罩骰规划','motion.plan_center_cup':'移盅规划',
-  'motion.plan_side_regrasp':'侧向重抓规划','motion.plan_two_joint_shake':'摇盅规划'};
+  'motion.plan_side_regrasp':'抬高复位后重抓规划','motion.plan_two_joint_shake':'摇盅规划',
+  'motion.plan_reveal_cup':'同步上抬、侧移与侧倾规划','motion.plan_replace_cup':'连续返回盖盅规划',
+  'case2.read_dice':'白骰读点','case3.read_dice':'白骰读点','case4.read_dice':'白骰读点','case6.read_white_die':'白骰筛选与读点',
+  'case4.flip':'倒扣骰盅','case4.challenge':'摇骰计分', 'case4.decision':'累计点数决策',
+  'case3.decision':'累计点数决策','case5.decision':'累计点数决策','case6.decision':'累计点数决策',
+  'case5.read_white_die':'读取保存的开盅画面','case5.wait_die':'等待白骰位置稳定（历史流程）',
+  'case5.wait_cup':'等待骰盅移动（历史流程）','case5.wait_cup_stable':'连续检测骰盅位置稳定',
+  'case5.reset_arm':'当前手臂复位',
+  'case.prepare_mode':'准备机器人控制模式'};
 export const outcomes={started:'阶段开始',running:'进行中',solving:'求解中',planned:'规划通过',completed:'已结束',
   succeeded:'已完成',observed:'已观测',rejected:'已拒绝',failed:'失败',unknown:'结果待核对',ended:'已退出',placeholder:'待实现'};
 export const roles={requested:'请求点',rejected:'候选未通过',feasible:'可行候选',selected:'求解选定',entry:'规划进近',planned:'规划终点'};
 const objects={white_die:'白骰',dice_cup:'骰盅'};
 const feedback={close_not_fully_reached:'闭爪命令完成，未到全闭位置',closed_reached:'到达全闭位置',open_reached:'张爪到位'};
-const completions={close_command_completed:'闭爪命令完成',cover_motion_completed:'罩骰动作完成',coupled_shake_completed:'摇盅动作完成'};
+const completions={close_command_completed:'闭爪命令完成',cover_motion_completed:'罩骰动作完成',coupled_shake_completed:'摇盅动作完成',
+  dice_read_and_recovered:'已读点并盖回',cup_recovered_read_unknown:'已盖回，点数未读出',
+  dice_read_cup_raised:'已读点，骰盅保持抬起',cup_raised_read_unknown:'骰盅保持抬起，点数未读出',
+  cup_replaced_at_die:'已罩住本次定位的白骰',cup_replaced_and_regrasped:'罩骰与二次闭爪完成'};
 export function eventName(e){
   if(e.outcome)return '阶段结束 · '+(outcomes[e.outcome]||e.outcome);
+  if(e.step==='case.action')return e.current_action;
+  if(e.completion)return completions[e.completion]||e.completion;
   const c=e.candidate||(e.phase==='solving'?e.pose:null);
   if(c)return [roles[c.role],c.attempt?'#'+c.attempt:'',Number(c.angle_deg).toFixed(1)+'°'].filter(Boolean).join(' ');
   return [steps[e.step]||e.step,e.step==='perception.locate_object'?objects[e.object]:null,outcomes[e.phase]||e.phase].filter(Boolean).join(' · ');
 }
+export function confirmedDiceValue(e){
+  if (Number.isInteger(e.result?.dice_value)) return e.result.dice_value;
+  if (e.result?.roll_values?.length) return e.result.roll_values.at(-1);
+  if ('dice_value' in e) return e.dice_value;
+  const attempt = e.read_attempt;
+  if (attempt) {
+    if (attempt.outcome !== 'certain') return null;
+    return attempt.selection?.matched_value ?? attempt.data?.dice?.[0]?.value ?? null;
+  }
+  return Number.isInteger(e.dice_value) ? e.dice_value : null;
+}
 export function resultText(e){
   const data=e.details||{}, result=e.result||{}, parts=[];
-  if(data.dice)parts.push('点数 '+(data.dice.map(d=>d.value??'未读出').join('、')||'未检出'));
+  const dice = e.dice_result?.dice || data.dice;
+  if(/^case[1-6]$/.test(e.task||'')){
+    const value=confirmedDiceValue(e);
+    if(Number.isInteger(value))parts.push('白骰点数 '+value);
+  }else if(dice)parts.push('点数 '+(dice.map(d=>d.value??'未读出').join('、')||'未读出'));
   const grip=result.gripper_status||data.gripper_status;
   if(grip)parts.push(feedback[grip]||grip);
   if(result.completion)parts.push(completions[result.completion]||result.completion);
+  if(Number.isInteger(result.final_total))parts.push('总分 '+result.final_total);
+  else if(Number.isInteger(result.dice_value)&&!/^case[1-6]$/.test(e.task||''))parts.push('白骰点数 '+result.dice_value);
+  if(Number.isInteger(e.cumulative_total)) {
+    if(e.roll_number)parts.push('第 '+e.roll_number+' 轮');
+    parts.push('累计 '+e.cumulative_total);
+    if(e.decision_reason)parts.push(e.decision_reason);
+  }
   if(data.motion_complete)parts.push('控制器报告轨迹完成');
   if(result.grasp_check==='not_performed')parts.push('未验证实物夹持');
   if(e.error)parts.push([e.error.code,e.error.message].filter(Boolean).join(' · '));
@@ -36,18 +71,22 @@ function stageReference(stage, record) {
   if (stage.error) lines.push('错误：' + [stage.error.code, stage.error.message].filter(Boolean).join(' · '));
   lines.push('机械臂主机记录目录：' + directory + '/', '回放数据（当前浏览器地址）：' + url.href);
   if (stage.console_log) lines.push('网页终端日志：' + stage.console_log);
+  for (const operation of stage.phase_operations || []) {
+    lines.push('子阶段记录目录：/home/xr/code/harness/.build/stages/' + operation + '/');
+  }
   if (record?.journal) lines.push('事件记录：' + directory + '/events.jsonl');
   if (record?.frame_source === 'measured') lines.push('关节反馈：' + directory + '/joints.jsonl');
-  if (record?.events.some(event => event.request && event.phase && !['running', 'solving'].includes(event.phase))) {
+  if (!stage.phase_operations?.length && record?.events.some(event => event.request && event.phase && !['running', 'solving'].includes(event.phase))) {
     lines.push('请求记录目录：' + directory + '/requests/');
   }
   const requests = new Set();
   for (const event of record?.events || []) {
     if (event.request && event.error && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(event.request)) {
-      requests.add(event.request);
+      const source = event.record_operation || stage.operation;
+      requests.add('/home/xr/code/harness/.build/stages/' + source + '/requests/' + event.request + '.json');
     }
   }
-  for (const id of requests) lines.push('错误请求记录：' + directory + '/requests/' + id + '.json');
+  for (const path of requests) lines.push('错误请求记录：' + path);
   return lines.join('\n');
 }
 
@@ -57,14 +96,18 @@ function indexAt(values,t,get){
   return lo-1;
 }
 export function prepare(record){
-  let offset=0, observations={},targets=[];
+  let offset=0, observations={},targets=[],diceResult=null,caseProgress={};
   return record.events.map((e,i,all)=>{
     observations={...observations,...e.observations};
     if(e.targets)targets=e.targets;
+    if(e.dice_result)diceResult=e.dice_result;
+    for(const key of ['roll_number','dice_value','cumulative_total','decision','decision_reason','read_attempt','current_action','next_action']) {
+      if(key in e)caseProgress={...caseProgress,[key]:e[key]};
+    }
     const time=offset;
     // Hold even coincident solver events long enough to inspect. Long idle gaps are shortened.
     if(i+1<all.length)offset+=Math.max(.85,Math.min(12,all[i+1].time-e.time));
-    return {time,event:e,observations,targets};
+    return {time,event:e,observations,targets,diceResult,caseProgress};
   });
 }
 export function sample(record,track,t){
@@ -72,7 +115,7 @@ export function sample(record,track,t){
   const stamp=after?e.time+(after.event.time-e.time)*(t-step.time)/(after.time-step.time):e.time;
   const frame=record.frames[indexAt(record.frames,stamp,f=>f.time)];
   return {i,now:stamp,historical:true,frameSource:frame?record.frame_source:null,mode:frame?.mode,ready:frame?.ready,
-    stage:{...record.stage,...e,step:e.step,phase:e.phase,active:false,outcome:e.outcome,error:e.error},
+    stage:{...record.stage,...step.caseProgress,...e,step:e.step,phase:e.phase,active:false,outcome:e.outcome,error:e.error,dice_result:step.diceResult},
     arms:frame?.arms||{},objects:step.observations,targets:step.targets,target_status:null,notes:{},zone:null};
 }
 export function player(draw, returnLive){
@@ -151,6 +194,7 @@ export function player(draw, returnLive){
       const notes=[];
       if(!record.journal&&record.stage.task==='grasp_cup')notes.push('旧记录未保存中间候选。');
       if(record.frame_source==='planned')notes.push('机械臂按存档规划轨迹预演。');
+      if(record.frame_source==='mixed')notes.push('部分阶段使用实测关节记录，其余阶段按存档规划轨迹预演。');
       if(!record.frame_source)notes.push('本次没有可播放的关节轨迹。');
       note.textContent=notes.join(' ');$('playback').hidden=false;show();
     }catch(e){if(token===generation)note.textContent='无法读取这次阶段记录。'+e.message}

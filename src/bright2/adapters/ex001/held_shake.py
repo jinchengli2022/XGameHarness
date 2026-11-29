@@ -2,7 +2,7 @@
 import hashlib
 from bright2.core.motion.constants import ARM_NAMES, require_arm
 import bright2.core.motion.shake as wrist_shake
-from bright2.adapters.ex001.gripper import CONTROLLER, record_gripper_drift
+from bright2.adapters.ex001.gripper import record_gripper_drift
 
 
 def load_limit_config(path):
@@ -18,12 +18,7 @@ def load_limits(path):
 
 
 def require_closed_session(robot, gripper):
-    # A close command is a user intent, not proof of successful grasp.
-    if gripper.pending or getattr(gripper, 'last_completed_key', None) != 'c':
-        raise ValueError('请先在本会话按 c 闭合所选夹爪，再现场确认夹稳；摇动不会自动夹取')
-    robot.check_mode()
-    if robot.controllers().get(getattr(gripper, 'controller', CONTROLLER)) != 'active':
-        raise RuntimeError('所选夹爪控制器未保持 active，拒绝摇动')
+    """Read current gripper feedback without requiring session close history."""
     return gripper.state()
 
 

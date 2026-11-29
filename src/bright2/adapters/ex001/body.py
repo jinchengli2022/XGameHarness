@@ -86,27 +86,16 @@ class HomeRobot(Robot):
         }.items():
             if kind not in available.get(name, []):
                 raise RuntimeError('missing home interface: ' + name)
-        states = self.controllers()
-        for name in [LIFT_CONTROLLER] + LIFT_OTHERS:
-            if states.get(name) not in ('active', 'inactive'):
-                raise RuntimeError('lift controller unavailable: ' + name)
         topics = dict(self.node.get_topic_names_and_types())
         if 'std_msgs/msg/Float64MultiArray' not in topics.get('/lift_position_controller/commands', []):
             raise RuntimeError('lift command topic unavailable')
 
     def idle(self):
-        requested = time.monotonic()
         self.switch(1)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            self.spin()
-            if self.mode is not None and self.mode_received >= requested and self.mode.mode == 1 and self.mode.ready:
-                self.check_idle()
-                return
-        raise RuntimeError('idle mode did not become ready')
+        self.spin()
 
     def check_idle(self):
-        check_mode_status(self.mode, time.monotonic() - self.mode_received, expected_mode=1)
+        return check_mode_status(self.mode, time.monotonic() - self.mode_received, expected_mode=1)
 
     def switch_lift(self, enabled):
         from controller_manager_msgs.srv import SwitchController
@@ -116,11 +105,6 @@ class HomeRobot(Robot):
         reply = self.call(SwitchController, '/controller_manager/switch_controller', req)
         if not reply.ok:
             raise RuntimeError('lift controller switch failed: ' + reply.message)
-        states = self.controllers()
-        if states.get(LIFT_CONTROLLER) != ('active' if enabled else 'inactive'):
-            raise RuntimeError('lift controller state not confirmed')
-        if enabled and any(states.get(n) == 'active' for n in LIFT_OTHERS):
-            raise RuntimeError('conflicting lift controller active')
         if not enabled:
             self.lift_active = False
 

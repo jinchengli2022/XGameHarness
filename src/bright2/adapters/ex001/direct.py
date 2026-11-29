@@ -23,8 +23,6 @@ def verify(robot):
             or [v.string_value for v in values[:3]] != ['base_link','left_arm_link6','right_arm_link6']
             or values[3].bool_value):
         raise RuntimeError('Unsupported Cartesian controller frame/relative-command configuration')
-    if robot.controllers().get(CONTROLLER) not in ('active', 'inactive'):
-        raise RuntimeError('EX001 dual Cartesian controller unavailable')
     topics = dict(robot.node.get_topic_names_and_types())
     for side in ('left', 'right'):
         if 'geometry_msgs/msg/PoseStamped' not in topics.get('/'+side+'_arm_cartesian_controller/pose_cmd', []):
@@ -88,8 +86,6 @@ def run(backend, prepared, event):
     # Seed both targets before switching, then keep publishing during service waits.
     stream.publish(force=True)
     backend.enable(prepared['start'], mode=MODE)
-    if robot.controllers().get(CONTROLLER) != 'active':
-        raise RuntimeError('Cartesian controller did not activate')
     ramp = prepared['ramp']; began = time.monotonic(); stable = None
     while True:
         elapsed = time.monotonic()-began

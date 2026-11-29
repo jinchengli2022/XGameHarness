@@ -14,7 +14,7 @@ CAPABILITIES = [{'name': 'perception.locate_object',
   'requires_execute': False,
   'source': 'bright2.adapters.posebridge.client.request_pose / bright2.adapters.ex001.observation.match_capture',
   'success_checks': ['new timestamped observation',
-                     'stationary body and arms',
+                     'finite body and arm feedback',
                      'calibration fingerprints',
                      'object/frame/rigid pose or finite depth center',
                      'require_depth defaults true: pose_validation.status=accepted'],
@@ -23,8 +23,8 @@ CAPABILITIES = [{'name': 'perception.locate_object',
                   'cup matrix origin follows cup_origin_offset_from_base_m; do not add offset twice',
                   'no pip-count result',
                   'physical accuracy not certified',
-                  'requires lift=0.40, head pitch=0.24/yaw=0',
-                  'observation expires; no motion authorization'],
+                  'uses the stored calibration transform; body drift is diagnostic',
+                  'no motion authorization'],
   'validation': 'existing_kernel; adapter evidence and limits: docs/STATUS.md'}]
 
 CAPABILITIES.append({
@@ -52,20 +52,17 @@ CAPABILITIES.append({
 
 
 def finish_observation(self, context, response):
-    import time
     from types import SimpleNamespace
     import numpy as np
     from bright2.adapters.posebridge.validation import convert_object
     from bright2.adapters.posebridge.validation import validate_result
-    from bright2.adapters.ex001.observation import check_age
-    from bright2.adapters.ex001.observation import check_stationary
+    from bright2.adapters.ex001.observation import observation_age
+    from bright2.adapters.ex001.observation import observation_joint_deltas
     from bright2.adapters.ex001.observation import match_capture
     from bright2.contracts import CapabilityError
     from bright2.contracts import atomic_json
     self.robot.spin()
-    if time.monotonic() > context["expires"]:
-        raise CapabilityError("OBSERVATION_EXPIRED", "Request a new observation")
-    check_stationary(self.robot.check_body(), context["initial"])
+    joint_deltas = observation_joint_deltas(self.robot.check_body(), context["initial"])
     self.check_calibration()
     expected = {"dice_cup": "骰盅", "white_die": "白色大骰子"}[context["object"]]
     settings = context["settings"]
@@ -80,22 +77,23 @@ def finish_observation(self, context, response):
                               data={"request_id": response["request_id"], "pose_validation": quality})
     monitor = SimpleNamespace(messages=self.robot.messages, initial=context["initial"])
     capture = match_capture(monitor, response, self.solution, settings, context["initial_stamp"])
-    age = check_age(capture, settings)
+    age = observation_age(capture)
     data = convert_object(response, settings, self.solution, expected_object=expected)
     data.update(observation_id=context["token"], request_id=response["request_id"],
                 timestamp_ms=response["timestamp_ms"], observation_age_s=age,
+                capture_skew_ms=capture["skew_ms"], capture_joint_deltas=capture["joint_deltas"],
+                observation_joint_deltas=joint_deltas,
+                calibration_body_delta=getattr(self, "calibration_body_delta", {}),
                 calibration_id=self.calibration_id, depth_verified=depth_verified,
                 pose_validation=quality, motion_authorized=False, frame_id=response["frame_id"])
     atomic_json(self.work / "observations" / context["token"] / "pose.json", data)
     if not hasattr(self, 'object_observations'):
         self.object_observations = {}
     self.object_observations[context['token']] = {
-        'data': data, 'object': context['object'], 'initial': dict(context['initial']),
-        'expires': time.monotonic() + max(0., settings['max_pose_age_s']-age)}
+        'data': data, 'object': context['object'], 'initial': dict(context['initial'])}
     return data
 
 def read(self, name, args):
-    import time
     import uuid
     import numpy as np
     from bright2.core.frames import rigid
@@ -115,13 +113,13 @@ def read(self, name, args):
         self.check_calibrated_body(initial)
         snap = self.fresh_snapshot()
         token = 'o-' + uuid.uuid4().hex
-        self.observation = {'token': token, 'initial': initial, 'initial_stamp': snap['stamp'], 'settings': settings, 'object': args['object'], 'require_depth': args['require_depth'], 'expires': time.monotonic() + settings['timeout_s'] + 45}
+        self.observation = {'token': token, 'initial': initial, 'initial_stamp': snap['stamp'], 'settings': settings, 'object': args['object'], 'require_depth': args['require_depth']}
         return {'observation_token': token, 'calibration_id': self.calibration_id}
     if name in ('_perception.abort', '_perception.finish'):
         schema = obj({'token': ID, 'response': {'type': 'object', 'additionalProperties': True}}, ['token'])
         validate(args, schema)
         if not self.observation or self.observation['token'] != args['token']:
-            raise CapabilityError('OBSERVATION_INVALID', 'Observation lease expired, failed or belongs to another request')
+            raise CapabilityError('OBSERVATION_INVALID', 'Observation failed, completed or belongs to another request')
         (context, self.observation) = (self.observation, None)
         if name == '_perception.abort':
             return {'aborted': True}

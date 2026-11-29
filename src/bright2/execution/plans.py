@@ -1,8 +1,6 @@
-"""Session-local, expiring, single-use plans; never replayed after restart."""
+"""Session-local, single-use plans without time expiry; never replayed after restart."""
 import uuid
 from bright2.contracts import CapabilityError
-
-PLAN_TTL_S = 60.
 
 class PlanStore:
     def __init__(self, clock):
@@ -14,12 +12,12 @@ class PlanStore:
 
     def issue(self, plan, revision):
         token = 'p-' + uuid.uuid4().hex
-        plan.update(revision=revision, expires=self.clock() + PLAN_TTL_S)
+        plan.update(revision=revision, issued_at=self.clock())
         self._plans[token] = plan
         return token
 
     def consume(self, token, revision):
         plan = self._plans.pop(token, None)
-        if plan is None or plan['revision'] != revision or self.clock() > plan['expires']:
-            raise CapabilityError('PLAN_INVALID', 'Unknown, consumed, superseded or expired plan; replan')
+        if plan is None or plan['revision'] != revision:
+            raise CapabilityError('PLAN_INVALID', 'Unknown, consumed or superseded plan; replan')
         return plan

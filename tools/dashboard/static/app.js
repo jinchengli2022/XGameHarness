@@ -1,5 +1,5 @@
 import {createScene} from '/scene.js';
-import {player,eventName,resultText,roles,outcomes} from '/player.js';
+import {player,eventName,resultText,confirmedDiceValue,roles,outcomes} from '/player.js';
 import {stageControls} from '/controls.js';
 const $=id=>document.getElementById(id);
 let scene, snapshot, networkOK=false;
@@ -29,6 +29,28 @@ function draw(s){snapshot=s;networkOK=true;
     (st.step?.startsWith('perception.')?'recognition':st.step?.startsWith('motion.plan_')?'planned':st.step?'feedback':'');
   $('mode').textContent=s.mode==null?'—':String(s.mode)+(s.ready?' · Ready':' · 未就绪');
   $('stageDetail').textContent=st?[showStage?st.operation:'上次 · '+st.name+' · '+(outcomes[st.outcome]||st.outcome),resultText(st)||st.message].filter(Boolean).join(' · '):'';
+  const isCase = /^case[1-6]$/.test(st?.task || '');
+  const dice = (isCase && st.read_attempt?.data) || st?.dice_result;
+  $('diceCard').hidden = !dice;
+  if (dice) {
+    const value = isCase ? confirmedDiceValue(st) : null;
+    $('diceValues').textContent = isCase ? (Number.isInteger(value) ? String(value) : '等待确认白骰点数') :
+      dice.dice?.map(d => d.value ?? '未读出').join('、') || '未读出';
+    $('diceStatus').textContent = [
+      isCase ? (active ? '评测进行中' : st.result?.cup_held_raised ? '骰盅保持抬起' :
+        '评测' + (outcomes[st.outcome] || '已结束')) :
+      dice.cup_replaced ? '已盖回原位' : dice.awaiting_replace ? '骰盅保持抬起，可运行阶段 05 重新定位并罩骰' :
+        active ? '读点结果已记录，等待盖回' : '尚未完成盖回',
+      dice.read_error?.message,
+      dice.position_error ? '白骰三维位置未刷新' : ''
+    ].filter(Boolean).join(' · ');
+    const img = $('diceImage');
+    const src = dice.observation_id ? '/api/stage-image/' + encodeURIComponent(st.operation) +
+      '/' + encodeURIComponent(dice.observation_id) : '';
+    img.hidden = !src;
+    if (src && img.getAttribute('src') !== src) img.src = src;
+    if (!src) img.removeAttribute('src');
+  }
   const rows=[];for(const [k,n] of [['left','左爪 TCP'],['right','右爪 TCP']])rows.push(row(n,k,s.arms[k]?.tcp.slice(0,3).map(r=>r[3])));
   for(const [k,n] of [['cup','骰盅中心'],['die','白骰表面']])rows.push(row(n,k,s.objects[k]?.point));
   for(const t of s.targets.filter(t=>!t.ghost)){
@@ -46,7 +68,7 @@ function draw(s){snapshot=s;networkOK=true;
   const obs=[];for(const [k,n] of [['cup','骰盅'],['die','白骰']]){const o=s.objects[k],e=document.createElement('div');e.className='obs';
     e.append(cell('b',n),cell('span',s.notes[k]?(o?'保留上次观测':'未定位'):(o?o.source+(s.now-o.stamp>30?' · 历史位置':''):'未定位')),cell('small',o?age(s.now,o.stamp):'—'));obs.push(e);
     if(s.notes[k]){const msg=cell('div',s.notes[k]);msg.className='note';obs.push(msg)}}
-  $('observations').replaceChildren(...obs);$('locate').disabled=hist||!s.connected||s.locating||active||Boolean(s.web_run?.running);$('locate').textContent=s.locating?'定位中…':'更新物体定位';$('locate').title=active?'当前阶段结束后可手动更新':'获取一帧新的骰盅与白骰深度定位';
+  $('observations').replaceChildren(...obs);$('locate').disabled=hist||!s.connected;$('locate').textContent=s.locating?'定位中…':'更新物体定位';$('locate').title='获取一帧新的骰盅与白骰深度定位';
 }
 let traceRun, shownPose=-1, nextPoseAt=0;
 function drawLive(s){

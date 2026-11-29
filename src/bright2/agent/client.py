@@ -160,10 +160,7 @@ def locate_object(session_id, request):
     descriptor(session_id)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (directory / "request.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise CapabilityError("BUSY", "This observation request is already running; do not duplicate it") from None
+        fcntl.flock(lock, fcntl.LOCK_EX)
         journal = directory / "request.json"
         digest = fingerprint(request)
         if journal.exists():
@@ -211,10 +208,7 @@ def recognize_dice(session_id, request):
     digest = fingerprint(request)
 
     with (directory / "request.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise CapabilityError("BUSY", "This observation request is already running") from None
+        fcntl.flock(lock, fcntl.LOCK_EX)
         if journal.is_file():
             saved = loads(journal.read_bytes())
             if saved["fingerprint"] != digest:

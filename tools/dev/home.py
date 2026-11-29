@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 import sys
-from bright2.adapters.ex001.vendor import load_vendor, require_no_launcher
+from bright2.adapters.ex001.vendor import load_vendor
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="项目 home：双臂=0，lift=0.40 m，head pitch=0.24/yaw=0；默认实际执行")
@@ -16,7 +16,6 @@ def main(argv=None):
         if args.dry_run:
             print("版本预检通过：双臂=0，lift=0.40 m，head pitch=0.24/yaw=0；未创建 ROS 节点、未运动。")
             return 0
-        require_no_launcher()
         if args.solution is None or args.output is None:
             raise ValueError("请通过 tools/dev/home_robot.sh 启动，以传入本地参数和记录目录")
         from bright2.adapters.ex001.home_trial import run

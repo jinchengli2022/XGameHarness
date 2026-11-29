@@ -208,8 +208,7 @@ def _plan_radial_path(robot, models, base_arm, start, point, opening_direction, 
     at_entry = dict(start)
     at_entry.update(zip(ARM_NAMES, approach.points[-1].positions))
     actual_entry = base_arm @ kin.fk([at_entry[n] for n in kin.names]) @ tcp
-    if np.linalg.norm(actual_entry[:3, 3]-entry[:3, 3]) > .001:
-        raise ValueError('进近轨迹未到达抓取基准点前的直线起点')
+    entry_error_m = float(np.linalg.norm(actual_entry[:3, 3]-entry[:3, 3]))
     goal = dict(zip(kin.names, q_close.tolist()))
     source = robot.plan(arm+'_arm', at_entry, goal)
     insert = checked_compute(robot, lambda: prepare_trajectory(
@@ -229,8 +228,7 @@ def _plan_radial_path(robot, models, base_arm, start, point, opening_direction, 
     if np.any(final < kin.lower+JOINT_MARGIN_RAD-1e-8) or np.any(final > kin.upper-JOINT_MARGIN_RAD+1e-8):
         raise ValueError('深入终点不满足关节限位余量')
     actual_close = base_arm @ kin.fk(final) @ tcp
-    if np.linalg.norm(actual_close[:3, 3]-closing[:3, 3]) > .001:
-        raise ValueError(f'深入轨迹未到达抓取基准点后 {1000*DEPTH_M:g} mm 的闭爪目标')
+    close_error_m = float(np.linalg.norm(actual_close[:3, 3]-closing[:3, 3]))
 
     def nanoseconds(p):
         return p.time_from_start.sec*1_000_000_000 + p.time_from_start.nanosec
@@ -264,6 +262,7 @@ def _plan_radial_path(robot, models, base_arm, start, point, opening_direction, 
                 insertion_depth_m=DEPTH_M, offset_base_m=(DEPTH_M*forward_base).tolist(),
                 start_tcp_base=(base_arm @ kin.fk(seed) @ tcp).tolist(),
                 entry_tcp_base=entry.tolist(), target_tcp_base=closing.tolist(), ik=ik,
+                entry_error_m=entry_error_m, close_error_m=close_error_m,
                 duration_s=duration, planned_lines=[insert_line], **planner_segments)
     if tcp_to_side is not None:
         info['tcp_to_side_grasp'] = tcp_to_side.tolist()

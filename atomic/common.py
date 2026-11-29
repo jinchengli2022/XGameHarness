@@ -44,10 +44,13 @@ def call(controller, request_id, capability, inputs, *, execute=False, accept_un
     raise StepFailed(reply)
 
 
-def plan_linear(controller, request_id, arm, calibration_id, delta_m):
-    return call(controller, request_id, "motion.plan_linear", {
+def plan_linear(controller, request_id, arm, calibration_id, delta_m, *, interpolate_cartesian=True):
+    inputs = {
         "arm": arm, "frame": "base_link", "delta_m": delta_m, "calibration_id": calibration_id,
-    })
+    }
+    if not interpolate_cartesian:
+        inputs["interpolate_cartesian"] = False
+    return call(controller, request_id, "motion.plan_linear", inputs)
 
 
 def execute_plan(controller, request_id, plan_id, *, execute):
@@ -79,7 +82,8 @@ def arm_stage_args(*, description, prompt, prefix, longest_suffix, lift=False):
         calibration = Path(__file__).resolve().parents[1] / "calibration/urdf-fixed.json"
         parser.add_argument("height_m", type=float, nargs="?", default=.1)
         parser.add_argument("calibration_id", nargs="?", default=hashlib.sha256(calibration.read_bytes()).hexdigest())
-        parser.add_argument("--tilt-deg", type=float, default=20., help="提盅后向远离相机方向倾转的角度")
+        parser.add_argument("--tilt-deg", type=float, default=45., help="与上抬和侧移同时完成的侧倾角度，封闭杯底朝侧移方向倾斜")
+        parser.add_argument("--lateral-m", type=float, default=.1, help="沿网页 Y 轴向持盅臂一侧移动的距离，单位米；负数反向")
     argv = sys.argv[1:]
     if not argv or argv == ["--debug"]:
         if not sys.stdin.isatty():
@@ -88,16 +92,19 @@ def arm_stage_args(*, description, prompt, prefix, longest_suffix, lift=False):
         print(prompt, end="", file=sys.stderr, flush=True)
         operation = prefix + "-" + uuid.uuid4().hex
         pid = os.getpid()
-        status = display_status(f"prompt-{pid}.json", task={"reset":"release_and_home","grasp":"grasp_cup","cover":"cover_dice","shake":"shake_cup","reveal":"reveal_and_read_dice"}[prefix],
+        status = display_status(f"prompt-{pid}.json", task={"reset":"release_and_home","grasp":"grasp_cup","cover":"cover_dice","shake":"shake_cup","reveal":"reveal_and_read_dice","replace":"replace_cup"}[prefix],
                                 operation=operation, pid=pid, process_start=Path("/proc/self/stat").read_text().rsplit(")",1)[1].split()[19])
         try:
             argv = [*argv, "--execute", operation, input().strip()]
             if lift:
                 print("提盅高度 mm，回车使用 100：", end="", file=sys.stderr, flush=True)
                 height = input().strip()
-                print("倾转角度 °，回车使用 20：", end="", file=sys.stderr, flush=True)
+                print("向持盅臂一侧侧移 mm，回车使用 100：", end="", file=sys.stderr, flush=True)
+                lateral = input().strip()
+                print("同步侧倾角度 °，回车使用 45：", end="", file=sys.stderr, flush=True)
                 tilt = input().strip()
-                argv.extend((str(float(height) / 1000 if height else .1), "--tilt-deg", tilt or "20"))
+                argv.extend((str(float(height) / 1000 if height else .1), "--tilt-deg", tilt or "45",
+                             "--lateral-m", str(float(lateral) / 1000 if lateral else .1)))
         finally:
             try:
                 status.unlink(missing_ok=True)

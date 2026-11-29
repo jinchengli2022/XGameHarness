@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 EXPECTED = {
     '.': 'AGENTS.md README.md config.example.json config.local.json state atomic src tools docs tests calibration',
     'src': 'bright2',
-    'state': '00_release_and_home.sh 01_grasp_cup.sh 02_cover_dice.sh 03_shake_cup.sh 04_reveal_and_read_dice.sh',
-    'atomic': 'common.py release_and_home grasp_cup cover_dice shake_cup reveal_and_read_dice',
+    'state': '00_release_and_home.sh 01_grasp_cup.sh 02_cover_dice.sh 03_shake_cup.sh 04_reveal_and_read_dice.sh 05_replace_cup.sh',
+    'atomic': 'common.py release_and_home grasp_cup cover_dice shake_cup reveal_and_read_dice replace_cup',
     'src/bright2': 'contracts.py agent capabilities execution core adapters',
     'src/bright2/agent': '__main__.py cli.py client.py foreground.py',
     'src/bright2/capabilities': 'registry.py robot.py observation.py perception.py frames.py motion.py gripper.py session.py',

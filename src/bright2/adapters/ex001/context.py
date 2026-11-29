@@ -20,7 +20,7 @@ from bright2.core.kinematics import ArmKinematics
 from bright2.core.frames import rigid
 from bright2.adapters.ex001.gripper import Gripper
 from bright2.adapters.posebridge.validation import describe_pose
-from bright2.adapters.ex001.observation import check_stationary
+from bright2.adapters.ex001.observation import observation_joint_deltas
 from bright2.core.motion.geometry import base_to_arm
 from bright2.contracts import Cancelled
 from bright2.contracts import CapabilityError
@@ -50,7 +50,7 @@ class SessionRobot(GuardedArmRobot):
             self.check_mode()
 
     def check_body(self):
-        """Record hold drift; retain valid/fresh feedback and motion observers."""
+        """Record hold drift and keep reporting feedback to motion observers."""
         state = self.state()
         if self.body_hold is None:
             self.body_hold = {n: state[n] for n in HOME_BODY}
@@ -98,13 +98,11 @@ class RosBackend:
             self.model_id = hashlib.sha256(self.xml.encode()).hexdigest()
             (self.work / "robot.urdf").write_text(self.xml)
             deadline = time.monotonic() + 10
-            while (not self.robot.messages["joints"] or self.robot.mode is None) and time.monotonic() < deadline:
+            while not self.robot.messages["joints"] and time.monotonic() < deadline:
                 self.robot.spin()
             initial = self.robot.check_body()
             if self.solution.get("status") == "urdf_fixed_camera":
                 self.check_calibrated_body(initial)
-            if require_idle:
-                self.robot.check_idle()
             self.robot.stationary_arm_hold = {n: initial[n] for n in ARM_NAMES[6:]}
             self.robot.guard = True
             self.names = {j.get("name") for j in ET.fromstring(self.xml).findall("joint")}
@@ -126,13 +124,11 @@ class RosBackend:
         return self.observation is not None
 
     def select_arm(self, side):
-        """Read-only selection. A held load pins its arm."""
+        """Select the requested arm and its coordinate mapping."""
         from bright2.core.motion.constants import require_arm
         require_arm(side)
         if side == self.selected_arm:
             return
-        if self.load_may_be_held:
-            raise CapabilityError('LOAD_ARM_LOCKED', 'Release the held load before changing arms')
         state = self.current()
         base = base_to_arm(self.xml, side, state)
         self.robot.stationary_arm_hold = {n: state[n] for n in ARM_NAMES if not n.startswith(side+'_')}
@@ -164,14 +160,11 @@ class RosBackend:
     def check_calibrated_body(self, state):
         if self.solution.get("status") == "urdf_fixed_camera":
             try:
-                validate_fixed_body(self.solution, state)
+                self.calibration_body_delta = validate_fixed_body(self.solution, state)
             except ValueError as exc:
                 raise CapabilityError("BODY_OUTSIDE_CALIBRATION", str(exc)) from exc
             return
-        for name, expected in HOME_BODY.items():
-            tolerance = .001 if name == "lift_joint" else math.radians(.2)
-            if abs(state[name] - expected) > tolerance:
-                raise CapabilityError("BODY_OUTSIDE_CALIBRATION", "Perception/frames require lift=0.40, head pitch=0.24/yaw=0")
+        self.calibration_body_delta = {name: state[name] - expected for name, expected in HOME_BODY.items()}
 
     def refresh_state(self):
         q = self.robot.check_body()
@@ -201,9 +194,8 @@ class RosBackend:
         self.robot.spin()
         if monitor:
             if self.observation is not None:
-                check_stationary(self.robot.check_body(), self.observation["initial"])
-                if time.monotonic() > self.observation["expires"]:
-                    self.observation = None  # Expired read-only lease cannot be completed/reused.
+                self.observation["joint_deltas"] = observation_joint_deltas(
+                    self.robot.check_body(), self.observation["initial"])
             if cache_state:
                 self.refresh_state()
 
@@ -299,12 +291,8 @@ class RosBackend:
                 except Exception as exc:
                     errors.append(side+' gripper stop: '+str(exc))
             errors.extend(self.robot.stop_home() if self.enabled else [])
-            idle_confirmed = True
-            if not self.enabled:
-                try:
-                    self.robot.check_idle()
-                except RuntimeError:
-                    idle_confirmed = False  # Read-only owner must not stop another controller to close.
+            mode = self.robot.mode
+            idle_confirmed = mode is not None and mode.mode == 1 and bool(mode.ready)
             self.robot.active = False
             if errors:
                 raise RuntimeError("; ".join(errors))
@@ -315,8 +303,6 @@ class RosBackend:
             self.robot.stopping = False
 
     def close(self, *, object_supported=False):
-        if self.load_may_be_held and not object_supported:
-            raise CapabilityError("OBJECT_SUPPORT_REQUIRED", "Close may deactivate gripper; confirm object is supported before closing")
         stopped = self.stop()
         cleanup = {side: gripper.cleanup() for side, gripper in self.grippers.items()}
         self.robot.close()

@@ -1,7 +1,6 @@
 from collections import deque
 import math
 import time
-from bright2.adapters.ex001.vendor import require_no_launcher
 from bright2.adapters.ex001.vendor import load_vendor
 from bright2.core.calibration import quaternion_pose
 from bright2.core.interfaces import NoPlannedTrajectory
@@ -11,13 +10,14 @@ from bright2.core.motion.constants import ARM_NAMES
 from bright2.core.motion.constants import HOME_BODY
 from bright2.core.motion.constants import MODE_STATUS_TIMEOUT_S
 
-def check_mode_status(mode,age_s,expected_mode=29):
-    if mode is None:raise RuntimeError('control status missing')
-    details=f'mode={mode.mode}, ready={mode.ready}, age={age_s:.3f}s, timeout={MODE_STATUS_TIMEOUT_S:.1f}s'
-    if mode.mode!=expected_mode:raise RuntimeError('control mode changed: '+details)
-    if not mode.ready:raise RuntimeError('controller not ready: '+details)
-    if not math.isfinite(age_s) or age_s<0 or age_s>MODE_STATUS_TIMEOUT_S:
-        raise RuntimeError('control status stale: '+details)
+def check_mode_status(mode, age_s, expected_mode=29):
+    """Report controller state without using it to admit or interrupt work."""
+    return {
+        "mode": None if mode is None else int(mode.mode),
+        "ready": None if mode is None else bool(mode.ready),
+        "age_s": age_s if mode is not None else None,
+        "expected_mode": expected_mode,
+    }
 
 
 class Robot:
@@ -57,7 +57,7 @@ class Robot:
                 'recent_status':list(self.mode_history)}
 
     def check_mode(self):
-        check_mode_status(self.mode,time.monotonic()-self.mode_received, getattr(self, "expected_mode", 29))
+        return check_mode_status(self.mode,time.monotonic()-self.mode_received, getattr(self, "expected_mode", 29))
 
     def spin(self,seconds=.02):self.ros.spin_once(self.node,timeout_sec=seconds)
 
@@ -83,8 +83,7 @@ class Robot:
 
     def state(self):
         if not self.messages['joints']:raise RuntimeError('missing joint state')
-        received,msg=self.messages['joints'][-1]
-        if time.monotonic()-received>.3:raise RuntimeError('stale joint state')
+        _, msg = self.messages['joints'][-1]
         q=dict(zip(msg.name,msg.position))
         if any(n not in q or not math.isfinite(q[n]) for n in ARM_NAMES+list(HOME_BODY)):
             raise RuntimeError('invalid joint feedback')
@@ -92,24 +91,19 @@ class Robot:
 
     def check_body(self):
         q=self.state()
-        for name,value in HOME_BODY.items():
-            tolerance=.001 if name=='lift_joint' else math.radians(.2)
-            if abs(q[name]-value)>tolerance:raise RuntimeError(f'{name}={q[name]:.6f}, must remain at {value}')
+        self.body_delta = {name: q[name] - value for name, value in HOME_BODY.items()}
         return q
 
     def snapshot(self, *, after_stamp=-math.inf):
         def stamp(m):return m.header.stamp.sec+m.header.stamp.nanosec*1e-9
-        end=time.monotonic()+15
-        while time.monotonic()<end:
+        while True:
             self.spin()
             if not all(self.messages.values()):continue
             arrival,image=self.messages['image'][-1]
-            if time.monotonic()-arrival>.3:continue
             target=stamp(image)
             if target <= after_stamp:continue
             matched={n:min(self.messages[n],key=lambda item:abs(stamp(item[1])-target))
                      for n in ('joints','left','right')}
-            if max(abs(stamp(m)-target) for _,m in matched.values())>.08:continue
             self.check_body()
             info=self.messages['info'][-1][1]
             if info.header.frame_id!=image.header.frame_id:raise RuntimeError('camera info/image frame mismatch')
@@ -121,8 +115,10 @@ class Robot:
                 p=m.pose.position;r=m.pose.orientation
                 poses[side]=quaternion_pose([p.x,p.y,p.z],[r.x,r.y,r.z,r.w])
             return {'stamp':target,'joints':dict(zip(joints.name,joints.position)),
-                    'poses':poses,'image':image,'info':info}
-        raise RuntimeError('no synchronized observation within 15 seconds')
+                    'poses':poses,'image':image,'info':info,
+                    'image_age_s':time.monotonic()-arrival,
+                    'skew_ms':{name:abs(stamp(message)-target)*1000
+                               for name,(_,message) in matched.items()}}
 
     def plan(self,group,start,goal):
         from x2robot_msgs.srv import TrajectoryPlanRequest
@@ -145,21 +141,25 @@ class Robot:
         if self.call(SwitchControllerMode,'/realtime_controller_manager/switch_controller_mode',req,60).status!=1:
             raise RuntimeError(f'mode {mode} refused')
 
-    def enable_test(self, mode=29):
-        if mode != 6 and getattr(self, "pose_stream", None) is not None:
-            stream = self.pose_stream
-            self.pose_stream = None
-            stream.close()
+    def stop_external_control(self, vendor):
+        """Suspend inference and teleop for the requested execution."""
         from protocol.srv import InferenceControl
-        from protocol.srv import HardwareEnabled
         from std_srvs.srv import SetBool
-        vendor=load_vendor();require_no_launcher()
         for command in (vendor.STOP,vendor.CLOSE):
             req=InferenceControl.Request();req.infer_cmd=command;req.model_info_json=''
             if hasattr(req,'model_trigger_enabled'):req.model_trigger_enabled=False
             if not self.call(InferenceControl,vendor.INFER_SERVICE,req).success:raise RuntimeError('inference STOP/CLOSE failed')
         req=SetBool.Request();req.data=False
         if not self.call(SetBool,vendor.DATABRIDGE_SERVICE,req).success:raise RuntimeError('teleop forwarding disable failed')
+
+    def enable_test(self, mode=29):
+        if mode != 6 and getattr(self, "pose_stream", None) is not None:
+            stream = self.pose_stream
+            self.pose_stream = None
+            stream.close()
+        from protocol.srv import HardwareEnabled
+        vendor=load_vendor()
+        self.stop_external_control(vendor)
         self.switch(1)
         req=HardwareEnabled.Request();req.enabled=True
         if not self.call(HardwareEnabled,'/realtime_controller_manager/hardware_enabled',req).res:
@@ -169,13 +169,9 @@ class Robot:
     def activate_motion_mode(self, mode):
         if mode not in (6, 29): raise ValueError('Unsupported motion mode')
         self.expected_mode = mode
-        requested_at=time.monotonic();self.switch(mode)
-        end=time.monotonic()+10
-        while time.monotonic()<end:
-            self.spin()
-            if self.mode is not None and self.mode_received>=requested_at and self.mode.mode==mode and self.mode.ready:
-                self.check_mode();return
-        raise RuntimeError(f'Motion mode {mode} did not become ready')
+        self.switch(mode)
+        self.spin()
+
 
     def verify_execution_interfaces(self):
         # Resolve command types and services while still strictly read-only.
@@ -187,7 +183,7 @@ class Robot:
         from rclpy.action import ActionClient
         from protocol.msg import EnumControllerMode
         from std_srvs.srv import SetBool
-        vendor=load_vendor();require_no_launcher()
+        vendor=load_vendor()
         if EnumControllerMode.CONTROLLER_MODE_MOVEIT!=29:raise RuntimeError('controller mode definitions changed')
         expected={vendor.INFER_SERVICE:'protocol/srv/InferenceControl',
                   vendor.HARDWARE_SERVICE:'protocol/srv/HardwareEnabled',
